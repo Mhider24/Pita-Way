@@ -14,6 +14,7 @@ COLUMNS = ["store_id", "hour_start", *TARGETS, "status"]
 USABLE = {"observed", "confirmed_zero", "closed"}
 UNUSABLE = {"missing", "invalid"}
 ISO_HOUR = r"\d{4}-\d{2}-\d{2}T\d{2}:00(?::00)?(?:Z|[+-]\d{2}:\d{2})"
+DEMO_TRADING_HOURS = (10, 21)
 
 
 def read_history(path: Path) -> tuple[pd.DataFrame, str]:
@@ -71,7 +72,7 @@ def demo_data(end_day: date = date(2026, 11, 2)) -> pd.DataFrame:
     rows = []
     for hour in hours:
         local = hour.tz_convert(TIMEZONE)
-        if local.hour not in range(10, 21):
+        if local.hour not in range(*DEMO_TRADING_HOURS):
             rows.append((STORE, hour.isoformat(), 0.0, 0, "closed"))
             continue
         lunch = 26 * np.exp(-((local.hour - 12.5) / 1.6) ** 2)

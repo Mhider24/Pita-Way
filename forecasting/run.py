@@ -8,10 +8,13 @@ from uuid import uuid4
 import joblib
 import pandas as pd
 
-from hourly_data import STORE, TARGETS, TIMEZONE, demo_data, midnight, read_history, week_hours
-from model import MODEL_CHOICES, fit, predict, scores
+from hourly_data import (
+    DEMO_TRADING_HOURS, STORE, TARGETS, TIMEZONE, demo_data, midnight, read_history, week_hours,
+)
+from model import METHODS, MODEL_CHOICES, fit, predict, scores, seasonal_average
+from store_hours import OperatingHours
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def write_csv(frame: pd.DataFrame, path: Path) -> None:
@@ -30,6 +33,8 @@ def execute(
     folds: int,
     synthetic: bool,
     model_name: str = "sklearn",
+    seasonal_weeks: int = 4,
+    operating_hours: OperatingHours | None = None,
 ) -> Path:
     source, digest = read_history(input_path)
     usable = source.dropna(subset=TARGETS)
@@ -45,35 +50,45 @@ def execute(
     if not recent_usable:
         raise ValueError("The local date immediately before the forecast needs usable history.")
 
+    seasonal = model_name == "seasonal"
+    methods = ("baseline",) if seasonal else METHODS
+
+    def forecast_week(hours: pd.DatetimeIndex, past: pd.DataFrame) -> tuple[pd.DataFrame, dict | None]:
+        if seasonal:
+            return seasonal_average(hours, past, seasonal_weeks, operating_hours), None
+        models = fit(past, model_name)
+        return predict(hours, past, models), models
+
     evaluation_rows = []
     windows = []
     for weeks in range(folds, 0, -1):
         fold_start = start - timedelta(weeks=weeks)
         hours = week_hours(fold_start)
         past = history.loc[history.index < hours[0]]
-        predictions = predict(hours, past, fit(past, model_name))
+        predictions, _ = forecast_week(hours, past)
         comparison = predictions.join(history.reindex(hours))
         comparison["status"] = comparison["status"].fillna("omitted")
         comparison.insert(0, "forecast_start_local_date", fold_start.isoformat())
         windows.append({
             "start_date": fold_start.isoformat(),
             "training_cutoff_utc_exclusive": hours[0].isoformat(),
-            **scores(comparison),
+            **scores(comparison, methods),
         })
         evaluation_rows.append(comparison)
     evaluation = pd.concat(evaluation_rows)
     if evaluation[TARGETS[0]].notna().sum() == 0:
         raise ValueError("No usable actuals in the evaluation windows.")
 
-    models = fit(history, model_name)
-    forecast = predict(week_hours(start), history, models)
+    forecast, models = forecast_week(week_hours(start), history)
     created = datetime.now(timezone.utc)
     run_id = f"{created:%Y%m%dT%H%M%SZ}-{uuid4().hex[:10]}"
     report = {
         "run_id": run_id,
         "starter_version": VERSION,
-        "candidate_model": model_name,
-        "candidate_estimator": type(models[TARGETS[0]]).__name__,
+        "baseline_model": "seasonal_average" if seasonal else "nearest_prior_week",
+        "seasonal_window_weeks": seasonal_weeks if seasonal else None,
+        "candidate_model": model_name if models else None,
+        "candidate_estimator": type(models[TARGETS[0]]).__name__ if models else None,
         "created_utc": created.isoformat(),
         "store_id": STORE,
         "timezone": TIMEZONE.key,
@@ -87,7 +102,8 @@ def execute(
         "forecast_end_date_exclusive": (start + timedelta(days=7)).isoformat(),
         "forecast_hours": len(forecast),
         "forecast_hours_without_recent_comparable": int(forecast["comparable_weeks"].eq(0).sum()),
-        "backtest": {"overall": scores(evaluation), "windows": windows},
+        "forecast_hours_without_predictions": int(forecast["baseline_sales_usd"].isna().sum()),
+        "backtest": {"overall": scores(evaluation, methods), "windows": windows},
     }
 
     output_root.mkdir(parents=True, exist_ok=True)
@@ -100,7 +116,8 @@ def execute(
         (staged / "metrics.json").write_text(
             json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         )
-        joblib.dump(models, staged / "model.joblib")
+        if models:
+            joblib.dump(models, staged / "model.joblib")
         if synthetic:
             (staged / "synthetic_input.csv").write_bytes(input_path.read_bytes())
         staged.rename(final)
@@ -112,8 +129,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("runs"))
     parser.add_argument("--folds", type=int, default=4, help="Number of weekly backtest windows.")
     parser.add_argument(
-        "--model", choices=MODEL_CHOICES, default="sklearn", help="Candidate model to train."
+        "--model", choices=(*MODEL_CHOICES, "seasonal"), default="sklearn", help="Forecasting method to run."
     )
+    parser.add_argument("--seasonal-weeks", type=int, choices=(4, 8), default=4, help="Lookback for the seasonal pilot.")
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("demo", help="Run the full pipeline on generated sample data.")
     real = subcommands.add_parser("run", help="Run on an approved, normalized hourly CSV.")
@@ -122,6 +140,7 @@ def main() -> None:
         "--start-date", type=date.fromisoformat,
         help="First local forecast date (default: day after the latest usable input date).",
     )
+    real.add_argument("--operating-hours", type=Path, help="Verified trading hours for the seasonal pilot.")
     args = parser.parse_args()
     if args.folds < 1:
         parser.error("--folds must be at least 1.")
@@ -131,16 +150,19 @@ def main() -> None:
                 sample = Path(directory) / "synthetic.csv"
                 demo_data().to_csv(sample, index=False)
                 result = execute(
-                    sample, args.output, None, args.folds, synthetic=True, model_name=args.model
+                    sample, args.output, None, args.folds, synthetic=True, model_name=args.model,
+                    seasonal_weeks=args.seasonal_weeks,
+                    operating_hours=OperatingHours((DEMO_TRADING_HOURS,) * 7, {}),
                 )
         else:
             result = execute(
                 args.input, args.output, args.start_date, args.folds, synthetic=False,
-                model_name=args.model,
+                model_name=args.model, seasonal_weeks=args.seasonal_weeks,
+                operating_hours=OperatingHours.read(args.operating_hours) if args.operating_hours else None,
             )
     except (OSError, ValueError) as error:
         parser.exit(1, f"Forecast run failed: {error}\n")
-    print(f"Forecast, backtest, metrics and fitted model saved to {result}")
+    print(f"Forecast, backtest and metrics saved to {result}")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from threadpoolctl import threadpool_limits
 
 from hourly_data import TARGETS, TIMEZONE
+from store_hours import OperatingHours
 
 LAG_WEEKS = (1, 2, 3, 4)
 METHODS = ("baseline", "candidate")
@@ -12,6 +13,36 @@ MODEL_CHOICES = ("sklearn", "xgboost")
 
 def local_clock(hours: pd.DatetimeIndex) -> pd.DatetimeIndex:
     return hours.tz_convert(TIMEZONE).tz_localize(None)
+
+
+def seasonal_average(
+    hours: pd.DatetimeIndex,
+    history: pd.DataFrame,
+    weeks: int,
+    operating_hours: OperatingHours | None,
+) -> pd.DataFrame:
+    comparable = history.loc[history["status"].isin({"observed", "confirmed_zero"}), TARGETS]
+    # Average both fall-back occurrences within a historical week so it gets one vote.
+    by_clock = comparable.groupby(local_clock(comparable.index)).mean()
+    clock = local_clock(hours)
+    closed = operating_hours.closed_slots(clock) if operating_hours else [False] * len(hours)
+    lookbacks = [pd.Timedelta(weeks=week) for week in range(1, weeks + 1)]
+    predictions = []
+    for hour, is_closed in zip(clock, closed, strict=True):
+        if is_closed:
+            predictions.append((0.0, 0.0, 0, "", "closed"))
+            continue
+
+        matched = by_clock.reindex([hour - lookback for lookback in lookbacks]).dropna()
+        dates = "|".join(day.isoformat() for day in matched.index.date)
+        sales, orders = matched.mean()
+        status = "forecast" if not matched.empty else "no_comparable_history"
+        predictions.append((sales, orders, len(matched), dates, status))
+
+    columns = [
+        "baseline_sales_usd", "baseline_order_count", "comparable_weeks", "comparable_dates", "prediction_status",
+    ]
+    return pd.DataFrame(predictions, columns=columns, index=hours)
 
 
 def features(hours: pd.DatetimeIndex, history: pd.DataFrame) -> pd.DataFrame:
@@ -108,8 +139,9 @@ def error_metrics(actual: pd.Series, estimate: pd.Series) -> dict:
     }
 
 
-def scores(comparison: pd.DataFrame) -> dict:
-    actuals = comparison.dropna(subset=TARGETS)
+def scores(comparison: pd.DataFrame, methods: tuple[str, ...] = METHODS) -> dict:
+    estimates = [f"{method}_{target}" for method in methods for target in TARGETS]
+    actuals = comparison.dropna(subset=[*TARGETS, *estimates])
     clock = local_clock(comparison.index)
     expected_daily = comparison.groupby(clock.date).size()
     actual_days = local_clock(actuals.index).date
@@ -129,6 +161,6 @@ def scores(comparison: pd.DataFrame) -> dict:
                 }
                 for target in TARGETS
             }
-            for method in METHODS
+            for method in methods
         },
     }

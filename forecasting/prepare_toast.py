@@ -1,20 +1,30 @@
 import argparse
 from datetime import date, timedelta
+import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from hourly_data import COLUMNS, STORE, TARGETS, TIMEZONE, midnight
+from store_hours import OperatingHours
 
 KEY = ["local_date", "local_hour"]
 EXPORT_COLUMNS = {"store_id", *KEY, *TARGETS, "export_row_count"}
 
 
 def read_export(path: Path) -> pd.DataFrame:
-    data = pd.read_csv(path, dtype="string", keep_default_na=False, encoding="utf-8-sig")
+    if path.suffix.lower() == ".json":
+        rows = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or set(row) != EXPORT_COLUMNS for row in rows
+        ):
+            raise ValueError(f"{path.name}: use the JSON from export_toast_hourly.sql.")
+        data = pd.DataFrame(rows, columns=sorted(EXPORT_COLUMNS)).astype("string").fillna("")
+    else:
+        data = pd.read_csv(path, dtype="string", keep_default_na=False, encoding="utf-8-sig")
     if set(data.columns) != EXPORT_COLUMNS or not isinstance(data.index, pd.RangeIndex):
-        raise ValueError(f"{path.name}: use the CSV from export_toast_hourly.sql.")
+        raise ValueError(f"{path.name}: use the CSV or JSON from export_toast_hourly.sql.")
     count = pd.to_numeric(data["export_row_count"], errors="coerce")
     if data.empty or count.isna().any() or not count.eq(len(data)).all():
         raise ValueError(f"{path.name}: empty or incomplete export. Export a smaller date range.")
@@ -23,7 +33,9 @@ def read_export(path: Path) -> pd.DataFrame:
     return data
 
 
-def prepare(exports: list[Path], closed_dates: set[date]) -> tuple[pd.DataFrame, dict]:
+def prepare(
+    exports: list[Path], closed_dates: set[date], operating_hours: OperatingHours | None = None,
+) -> tuple[pd.DataFrame, dict]:
     data = pd.concat([read_export(path) for path in exports], ignore_index=True)
     if not data["local_date"].str.fullmatch(r"\d{4}-\d{2}-\d{2}").all():
         raise ValueError("Expected local_date in YYYY-MM-DD format.")
@@ -45,9 +57,15 @@ def prepare(exports: list[Path], closed_dates: set[date]) -> tuple[pd.DataFrame,
         raise ValueError("Order counts must be nonnegative whole numbers.")
 
     # Check partial rows and ambiguous timestamps before filtering any source values.
-    closure_values = numeric.loc[days.dt.date.isin(closed_dates)]
-    if closure_values.fillna(0).ne(0).any().any():
-        raise ValueError("A supplied closure date has a nonzero sales or order value. Reconcile it first.")
+    source_closed = days.dt.date.isin(closed_dates).to_numpy(copy=True)
+    if operating_hours is not None:
+        source_closed |= np.asarray(operating_hours.closed_slots(clock))
+    conflicts = source_closed & numeric.fillna(0).ne(0).any(axis=1).to_numpy()
+    if conflicts.any():
+        raise ValueError(
+            f"Verified hours mark {clock[conflicts][0]} closed, but Toast has sales or orders. "
+            "Reconcile the window first."
+        )
 
     # The source key has no offset. Do not guess which fall-back hour it represents.
     localized = clock.tz_localize(TIMEZONE, ambiguous="NaT", nonexistent="NaT")
@@ -72,7 +90,10 @@ def prepare(exports: list[Path], closed_dates: set[date]) -> tuple[pd.DataFrame,
     result.loc[result[TARGETS].eq(0).all(axis=1), "status"] = "confirmed_zero"
     result.loc[~complete, TARGETS] = np.nan
 
-    closed_hours = np.isin(hours.tz_convert(TIMEZONE).date, list(closed_dates))
+    local_hours = hours.tz_convert(TIMEZONE)
+    closed_hours = np.isin(local_hours.date, list(closed_dates))
+    if operating_hours is not None:
+        closed_hours |= np.asarray(operating_hours.closed_slots(local_hours))
     result.loc[closed_hours, TARGETS] = 0.0
     result.loc[closed_hours, "status"] = "closed"
 
@@ -92,10 +113,13 @@ def prepare(exports: list[Path], closed_dates: set[date]) -> tuple[pd.DataFrame,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Prepare read-only Toast hourly exports for training.")
-    parser.add_argument("exports", type=Path, nargs="+", help="CSV files from export_toast_hourly.sql.")
+    parser.add_argument("exports", type=Path, nargs="+", help="CSV or JSON files from export_toast_hourly.sql.")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--closed-dates", type=Path, help="Optional text file with one verified ISO closure date per line."
+    )
+    parser.add_argument(
+        "--operating-hours", type=Path, help="JSON document with verified trading hours and exceptions."
     )
     args = parser.parse_args()
     try:
@@ -103,7 +127,8 @@ def main() -> None:
         if args.closed_dates:
             lines = args.closed_dates.read_text(encoding="utf-8-sig").splitlines()
             closed_dates = {date.fromisoformat(line.strip()) for line in lines if line.strip()}
-        output, summary = prepare(args.exports, closed_dates)
+        operating_hours = OperatingHours.read(args.operating_hours) if args.operating_hours else None
+        output, summary = prepare(args.exports, closed_dates, operating_hours)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         output.to_csv(args.output, index=False, mode="x")
     except (OSError, ValueError) as error:

@@ -3,8 +3,8 @@
 ## Clarkston demand forecast
 
 This starter forecasts **hourly sales dollars and order counts** for seven local
-calendar days. It compares a seasonal baseline with two gradient-boosted tree
-models (one per target). It runs locally on a CPU with Python 3.12.
+calendar days. It supports the seasonal-average pilot and experiments with
+gradient-boosted trees. It runs locally on a CPU with Python 3.12.
 
 ### Run the demo
 
@@ -21,6 +21,8 @@ in the commands below.
 ```sh
 python -m pip install -r forecasting/requirements.txt
 python forecasting/run.py demo
+python forecasting/run.py --model seasonal --seasonal-weeks 4 demo
+python forecasting/run.py --model seasonal --seasonal-weeks 8 demo
 ```
 
 The demo uses generated data. Its error scores measure the demo only.
@@ -33,7 +35,7 @@ python forecasting/run.py --model xgboost demo
 ```
 
 The XGBoost package uses the CPU. Set `--model xgboost` before `demo` or
-`run`. Each run compares its selected candidate against the same seasonal
+`run`. Each tree-model run compares its candidate against the same prior-week
 baseline and records the model in `metrics.json`. Use the same input,
 forecast start and fold count when comparing the two candidates.
 
@@ -56,8 +58,8 @@ flags days that need a labor review.
 
 Run [export_toast_hourly.sql](forecasting/export_toast_hourly.sql) in the Azure
 SQL Query editor using an individual read-only database account. Download the
-results as CSV and save them under the ignored `data/` directory. The query uses
-the Toast `hourly` table for the demand targets. The combined `v_store_hour`
+results as CSV or JSON and save them under the ignored `data/` directory. The
+query uses the Toast `hourly` table for the demand targets. The combined `v_store_hour`
 view is useful for labor and sales comparisons. Scheduled hours from 7shifts
 belong to the staffing stage.
 
@@ -67,7 +69,7 @@ python forecasting/run.py run --input data/clarkston_hourly.csv
 ```
 
 If the import reports an incomplete export, run the SQL for smaller,
-nonoverlapping date ranges and pass each resulting CSV as a positional input to
+nonoverlapping date ranges and pass each resulting export as a positional input to
 `prepare_toast.py`. The import reports the date range and counts by hour status.
 Check that the date range matches the intended export before training. An
 existing output file is preserved. Use a new output filename for a new snapshot.
@@ -92,9 +94,40 @@ date. Use `--start-date YYYY-MM-DD` after `run` to set the first forecast
 day explicitly. Provide data through the preceding local day and check prior-day
 coverage in the report. Run the same command with a refreshed export to retrain
 and create a new run. Four weekly backtests are the default. Set a different
-count with `--folds N` before `run` or `demo`. The earliest training window
-needs more than four weeks of history and at least 168 usable hourly rows, so
-plan for over eight weeks of history with the default settings.
+count with `--folds N` before `run` or `demo`. The earliest training window for
+a tree model needs more than four weeks of history and at least 168 usable
+hourly rows, so plan for over eight weeks of history with the default settings.
+
+### Run the seasonal-average pilot
+
+Supply verified operating hours for the dates being evaluated and forecasted.
+Use local hour buckets in `data/operating_hours.json`. Each pair includes its
+starting hour and excludes its ending hour. A dated exception takes precedence
+over the weekly setting. Use `null` for a verified closure. This example uses
+sample hours.
+
+```json
+{
+  "weekly": {
+    "mon": [10, 21], "tue": [10, 21], "wed": [10, 21], "thu": [10, 21],
+    "fri": [10, 22], "sat": [10, 22], "sun": [11, 21]
+  },
+  "exceptions": {"2027-01-01": null}
+}
+```
+
+```sh
+python forecasting/prepare_toast.py data/clarkston_toast.json --operating-hours data/operating_hours.json --output data/clarkston_hourly.csv
+python forecasting/run.py --model seasonal --seasonal-weeks 4 run --input data/clarkston_hourly.csv --operating-hours data/operating_hours.json
+```
+
+The importer fills verified closed hours with zeros and flags any sales or
+orders that conflict with the calendar. A gap during open hours stays missing.
+The pilot averages the same local weekday and hour over the selected window,
+including confirmed trading-hour zeros. `comparable_dates` lists the historical
+dates used for each prediction. A trading hour with zero matching observations
+has a blank prediction. Compare four and eight weeks on earlier evaluation
+weeks, then lock the window before scoring the holdout.
 
 ### Hourly input contract
 
@@ -124,19 +157,18 @@ Each run writes a separate directory under `runs/`:
 
 | File | Contents |
 | --- | --- |
-| `forecast.csv` | The baseline and candidate predictions per hour, UTC and local timestamps, and the number of comparable hours available from the preceding four weeks. Fractional predicted orders represent expected demand. |
-| `backtest.csv` | Both methods' predictions beside observed actuals and input status for the historical test windows. |
+| `forecast.csv` | Hourly predictions, UTC and local timestamps, and the number of comparable weeks. The seasonal pilot also lists the dates behind each estimate and its prediction status. Fractional predicted orders represent expected demand. |
+| `backtest.csv` | Predictions beside observed actuals and input status for the historical test windows. |
 | `metrics.json` | Input fingerprint, training cutoff, coverage, and hourly and daily MAE, WAPE and bias overall and per test window. Daily metrics use complete local days only. WAPE is unavailable when actual volume is zero. |
-| `model.joblib` | The fitted candidate estimators for the run. Reproducing their inputs requires the corresponding historical CSV and feature code. |
+| `model.joblib` | The fitted estimators for a tree-model run. Reproducing their inputs requires the corresponding historical CSV and feature code. |
 | `synthetic_input.csv` | The generated input for a demo run. |
 
-Each backtest fits using records available before that week's cutoff. The
-baseline starts with the same local hour a week earlier, then looks back up
-to four weeks before falling back to historical medians. The candidate learns
-from calendar fields and historical lags. Both methods use the same hourly
-actuals for scoring. A seven-day forecast can contain 167, 168 or 169 hours,
-depending on daylight saving time.
+Each backtest uses records available before that week's cutoff. Tree-model runs
+use a prior-week baseline with a historical median fallback. Their candidates
+learn from calendar fields and historical lags. The scores use hours with actuals
+and predictions available across the methods included in the run. A seven-day
+forecast can contain 167, 168 or 169 hours, depending on daylight saving time.
 
-The starter runs manually and writes candidate results for review. Automatic
-refresh, model promotion, Azure storage, verified future closures and staffing
-recommendations are later integration steps.
+The starter runs manually and writes forecast results for review. Automatic
+refresh, model promotion, Azure storage and staffing recommendations are later
+integration steps.
