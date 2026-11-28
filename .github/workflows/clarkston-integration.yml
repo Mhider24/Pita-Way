@@ -1,0 +1,62 @@
+name: Clarkston integration check
+
+on:
+  push:
+    branches: [integration/clarkston]
+  pull_request:
+    branches: [integration/clarkston]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: python -m pip install -r forecasting/requirements-local.txt
+      - run: npm ci
+      - run: npm run build
+      - name: Verify the forecast through the Vite proxy
+        shell: bash
+        run: |
+          python forecasting/run.py --model seasonal --seasonal-weeks 8 demo
+          python -m uvicorn forecasting.api:app --host 127.0.0.1 --port 8000 >"$RUNNER_TEMP/pita-api.log" 2>&1 &
+          api_pid=$!
+          npm run dev -- --host 127.0.0.1 >"$RUNNER_TEMP/pita-vite.log" 2>&1 &
+          vite_pid=$!
+          trap 'kill "$api_pid" "$vite_pid" 2>/dev/null || true' EXIT
+          python - <<'PY'
+          import json
+          import time
+          from urllib.error import URLError
+          from urllib.request import urlopen
+
+          url = 'http://127.0.0.1:3000/api/forecast/latest'
+          for _ in range(20):
+              try:
+                  with urlopen(url, timeout=2) as response:
+                      snapshot = json.load(response)
+                  break
+              except (URLError, TimeoutError):
+                  time.sleep(1)
+          else:
+              raise RuntimeError('The forecast was not available through the Vite proxy.')
+
+          assert snapshot['run']['input_kind'] == 'synthetic'
+          assert snapshot['run']['store_id'] == 'clarkston'
+          assert snapshot['run']['seasonal_window_weeks'] == 8
+          assert len(snapshot['hours']) == 168
+          assert len(snapshot['staffing_inputs']) == 7
+          assert all(day['estimated_hours'] == day['expected_hours'] for day in snapshot['staffing_inputs'])
+          assert all(day['status'] == 'awaiting_labor_guide' for day in snapshot['staffing_inputs'])
+          print('Sample forecast and staffing inputs reached Vite through FastAPI.')
+          PY

@@ -1,3 +1,4 @@
+from collections import defaultdict
 import csv
 import json
 from math import isfinite
@@ -30,6 +31,29 @@ def forecast_value(value: str, allow_blank: bool = False) -> float | None:
     if not isfinite(number):
         raise ValueError("Nonfinite forecast value.")
     return number
+
+
+def daily_staffing_inputs(hours: list[dict]) -> list[dict]:
+    by_date = defaultdict(list)
+    for hour in hours:
+        by_date[hour["hour_start_local"][:10]].append(hour)
+
+    days = []
+    for local_date, rows in sorted(by_date.items()):
+        known = [
+            row for row in rows
+            if row["baseline_sales_usd"] is not None and row["baseline_order_count"] is not None
+        ]
+        complete = len(known) == len(rows)
+        days.append({
+            "local_date": local_date,
+            "expected_hours": len(rows),
+            "estimated_hours": len(known),
+            "forecast_sales_usd": round(sum(row["baseline_sales_usd"] for row in known), 2) if complete else None,
+            "forecast_order_count": round(sum(row["baseline_order_count"] for row in known), 2) if complete else None,
+            "status": "awaiting_labor_guide" if complete else "incomplete_forecast",
+        })
+    return days
 
 
 @app.get("/api/forecast/latest")
@@ -83,4 +107,9 @@ def latest_forecast(response: Response) -> dict:
         raise HTTPException(500, "The latest forecast snapshot could not be read.") from error
 
     response.headers["Cache-Control"] = "no-store"
-    return {"run": run, "hours": hours, "backtest": backtest}
+    return {
+        "run": run,
+        "hours": hours,
+        "backtest": backtest,
+        "staffing_inputs": daily_staffing_inputs(hours),
+    }

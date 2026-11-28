@@ -1,5 +1,44 @@
 # Pita Way Staffing App
 
+## Connected Clarkston preview
+
+From the repository root, start the forecast job and the API in PowerShell.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r forecasting/requirements-local.txt
+.\.venv\Scripts\python.exe forecasting/run.py --model seasonal --seasonal-weeks 8 demo
+.\.venv\Scripts\python.exe -m uvicorn forecasting.api:app --host 127.0.0.1 --port 8000
+```
+
+Start the frontend in a second PowerShell terminal from the same directory.
+
+```powershell
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [the Vite app](http://127.0.0.1:3000), sign in with a manager demo account,
+and choose Clarkston. Forecast shows hourly estimates and the past dates used.
+Schedule shows the daily forecast inputs for staffing. Incomplete days retain
+their coverage counts and have blank totals. Confirmed closures have zero estimates.
+
+For a Toast run, export the Clarkston hourly rows from Azure SQL, normalize
+them with `forecasting/prepare_toast.py`, and use `run` with the resulting CSV.
+Keep raw exports, normalized data, and forecast snapshots in the ignored
+`data/` and `runs/` directories. The local API serves the latest completed run.
+
+### Team branches
+
+| Branch | Next deliverable |
+| --- | --- |
+| `work/data-ingestion` | Verified store calendar and a repeatable Azure Toast refresh with coverage checks. |
+| `work/staffing-rules` | Turn `staffing_inputs` into labor targets using the approved sales definition and Labor guide. |
+| `work/frontend` | Extend the connected Clarkston screens and verify the missing-input states. |
+| `work/model-comparison` | Compare seasonal average, XGBoost, and Ridge with the same held-out hours and report coverage. |
+
+Open team pull requests against `integration/clarkston`.
+
 ## Clarkston demand forecast
 
 This starter forecasts **hourly sales dollars and order counts** for seven local
