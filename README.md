@@ -39,6 +39,21 @@ forecast start and fold count when comparing the two candidates.
 
 ### Run on approved Clarkston data
 
+Start with [audit_toast_coverage.sql](forecasting/audit_toast_coverage.sql) in the
+Azure SQL Query editor. It reports one row per date, including days with no hourly
+rows. By default it ends after the latest past date in either Toast source and
+covers 28 dates. To repeat an earlier four-week backtest, set `@end_date` to
+`forecast_start_date` from that run's `metrics.json`. Save the audit CSV under
+the ignored `data/` directory.
+
+Use `missing_local_hours` with verified store hours and the closure calendar to
+investigate gaps. The query counts local clock-hour keys from 0 through 23.
+Daylight saving transitions need offset-aware reconciliation. Hourly sales
+cover usable source rows before refunds. Daily sales come from the Toast daily
+summary after refunds and excluding gift-card sales. Confirm the operations
+definition before using these totals to judge coverage. `toast_auto_clockouts`
+flags days that need a labor review.
+
 Run [export_toast_hourly.sql](forecasting/export_toast_hourly.sql) in the Azure
 SQL Query editor using an individual read-only database account. Download the
 results as CSV and save them under the ignored `data/` directory. The query uses
