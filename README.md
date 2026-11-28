@@ -28,6 +28,15 @@ them with `forecasting/prepare_toast.py`, and use `run` with the resulting CSV.
 Keep raw exports, normalized data, and forecast snapshots in the ignored
 `data/` and `runs/` directories. The local API serves the latest completed run.
 
+With both servers running, check the same endpoint through Vite.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/api/forecast/latest
+```
+
+The sample run includes 168 hourly rows and seven days of staffing inputs.
+The integration check builds the frontend and tests this request using sample data.
+
 ### Team branches
 
 | Branch | Next deliverable |
