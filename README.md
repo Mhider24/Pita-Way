@@ -129,6 +129,23 @@ dates used for each prediction. A trading hour with zero matching observations
 has a blank prediction. Compare four and eight weeks on earlier evaluation
 weeks, then lock the window before scoring the holdout.
 
+### Serve a forecast locally
+
+After a forecast finishes, start FastAPI from the repository root.
+
+```sh
+python -m pip install -r forecasting/requirements-local.txt
+python -m uvicorn forecasting.api:app --host 127.0.0.1 --port 8000
+```
+
+`GET /api/forecast/latest` reads the latest completed snapshot under `runs/`.
+Set `PITA_RUNS_DIR` to select a different output directory. The response has the
+run metadata, hourly estimates and aggregate backtest coverage and errors.
+Use `hour_start_local` for display and `hour_start_utc` as the unique hour key.
+Estimates are `null` for hours without comparable history. Seasonal runs also
+use `null` for candidate estimates. A forecast of zero has numeric values.
+The route returns 404 until a completed run is available.
+
 ### Hourly input contract
 
 ```csv
