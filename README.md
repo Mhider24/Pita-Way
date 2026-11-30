@@ -146,6 +146,21 @@ count with `--folds N` before `run` or `demo`. The earliest training window for
 a tree model needs more than four weeks of history and at least 168 usable
 hourly rows, so plan for over eight weeks of history with the default settings.
 
+### Check a normalized export
+
+After preparing an export, report daily coverage for the same local date
+range used in Azure. The end date is exclusive. The date options include
+missing dates at the edges of the export.
+
+```powershell
+.\.venv\Scripts\python.exe forecasting/report_coverage.py --input data/clarkston_hourly.csv --start-date 2026-10-30 --end-date 2026-11-27 --output data/clarkston_coverage.json
+```
+
+Each day lists its observed, confirmed zero, closed, missing, and invalid hours.
+The unresolved timestamps include their Detroit UTC offset for reconciliation.
+Use the approved store calendar during preprocessing to account for closed
+hours. The report reflects the statuses in the normalized file.
+
 ### Run the seasonal-average pilot
 
 Supply verified operating hours for the dates being evaluated and forecasted.
