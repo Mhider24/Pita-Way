@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { SalesChart } from '@/components/charts'
 import { PageTitle } from '@/components/page-title'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { loadClarkstonForecast, type ForecastSnapshot } from '@/data/forecast-api'
 
 type LoadState =
@@ -17,6 +19,7 @@ export function ClarkstonPreview({ section }: { section: 'forecast' | 'staffing'
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
   const [refresh, setRefresh] = useState(0)
   const [selectedDate, setSelectedDate] = useState('')
+  const [unit, setUnit] = useState<'money' | 'orders'>('money')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -66,6 +69,7 @@ export function ClarkstonPreview({ section }: { section: 'forecast' | 'staffing'
     timeZoneName: 'short',
     timeZone: run.timezone,
   })
+  const selectedHours = hours.filter((hour) => hour.hour_start_local.startsWith(day.local_date))
 
   return (
     <>
@@ -118,6 +122,23 @@ export function ClarkstonPreview({ section }: { section: 'forecast' | 'staffing'
               </select>
             </label>
             <p className="text-sm text-muted-foreground">{day.estimated_hours} of {day.expected_hours} hours have estimates.</p>
+            <Tabs value={unit} onValueChange={(value) => setUnit(value === 'orders' ? 'orders' : 'money')}>
+              <TabsList aria-label="Forecast chart measure">
+                <TabsTrigger value="money">Sales $</TabsTrigger>
+                <TabsTrigger value="orders">Orders</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <div role="region" aria-label={unit === 'money' ? 'Hourly forecast sales chart' : 'Hourly forecast orders chart'}>
+              <SalesChart
+                data={selectedHours.map((hour) => ({
+                  hour: clock.format(new Date(hour.hour_start_utc)),
+                  forecast: unit === 'money' ? hour.baseline_sales_usd : hour.baseline_order_count,
+                  actual: null,
+                }))}
+                unit={unit}
+                showActual={false}
+              />
+            </div>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -128,7 +149,7 @@ export function ClarkstonPreview({ section }: { section: 'forecast' | 'staffing'
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {hours.filter((hour) => hour.hour_start_local.startsWith(day.local_date)).map((hour) => (
+                {selectedHours.map((hour) => (
                   <TableRow key={hour.hour_start_utc}>
                     <TableCell>{clock.format(new Date(hour.hour_start_utc))}</TableCell>
                     <TableCell>{hour.baseline_sales_usd === null ? 'No estimate' : currency.format(hour.baseline_sales_usd)}</TableCell>

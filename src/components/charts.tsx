@@ -4,7 +4,7 @@ import { money } from '@/lib/utils'
 
 export interface SalesRow {
   hour: string
-  forecast: number
+  forecast: number | null
   actual: number | null
 }
 
@@ -31,7 +31,12 @@ const staffConfig = {
 const xAxis = <XAxis dataKey="hour" tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
 
 /** Hourly actuals (bars, closed hours only) against the forecast line, in dollars or orders. */
-export function SalesChart({ data, className = 'h-64', unit = 'money' }: { data: SalesRow[]; className?: string; unit?: 'money' | 'orders' }) {
+export function SalesChart({ data, className = 'h-64', unit = 'money', showActual = true }: {
+  data: SalesRow[]
+  className?: string
+  unit?: 'money' | 'orders'
+  showActual?: boolean
+}) {
   const fmt = (v: number) => (unit === 'money' ? money(v) : `${Math.round(v)}`)
   return (
     <ChartContainer config={salesConfig} className={`${className} w-full`}>
@@ -41,8 +46,8 @@ export function SalesChart({ data, className = 'h-64', unit = 'money' }: { data:
         <YAxis width={48} tickLine={false} axisLine={false} tickFormatter={fmt} />
         <ChartTooltip content={<ChartTooltipContent formatter={(v, name) => `${salesConfig[name as keyof typeof salesConfig]?.label ?? name}: ${fmt(Number(v))}${unit === 'orders' ? ' orders' : ''}`} />} />
         <ChartLegend content={<ChartLegendContent />} />
-        <Bar dataKey="actual" fill="var(--color-actual)" radius={[4, 4, 0, 0]} maxBarSize={28} />
-        <Line dataKey="forecast" stroke="var(--color-forecast)" strokeWidth={2} dot={false} type="linear" />
+        {showActual && <Bar dataKey="actual" fill="var(--color-actual)" radius={[4, 4, 0, 0]} maxBarSize={28} />}
+        <Line dataKey="forecast" stroke="var(--color-forecast)" strokeWidth={2} dot={false} type="linear" connectNulls={false} />
       </ComposedChart>
     </ChartContainer>
   )
