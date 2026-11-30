@@ -44,7 +44,12 @@ export function SalesChart({ data, className = 'h-64', unit = 'money', showActua
         <CartesianGrid vertical={false} />
         {xAxis}
         <YAxis width={48} tickLine={false} axisLine={false} tickFormatter={fmt} />
-        <ChartTooltip content={<ChartTooltipContent formatter={(v, name) => `${salesConfig[name as keyof typeof salesConfig]?.label ?? name}: ${fmt(Number(v))}${unit === 'orders' ? ' orders' : ''}`} />} />
+        <ChartTooltip content={<ChartTooltipContent formatter={(v, name) => {
+          const label = salesConfig[name as keyof typeof salesConfig]?.label ?? name
+          // A missing value is "no data", never $0 / 0 orders.
+          if (v === null || v === undefined || v === '') return `${label}: ${name === 'actual' ? 'not recorded' : 'no estimate'}`
+          return `${label}: ${fmt(Number(v))}${unit === 'orders' ? ' orders' : ''}`
+        }} />} />
         <ChartLegend content={<ChartLegendContent />} />
         {showActual && <Bar dataKey="actual" fill="var(--color-actual)" radius={[4, 4, 0, 0]} maxBarSize={28} />}
         <Line dataKey="forecast" stroke="var(--color-forecast)" strokeWidth={2} dot={false} type="linear" connectNulls={false} />
