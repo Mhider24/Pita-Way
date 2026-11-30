@@ -32,7 +32,11 @@ export function saveSourceToUrl(source: DataSource) {
   window.history.replaceState(window.history.state, '', url)
 }
 
-const DEMO_DATE = '2026-12-01'
+/** Each sample is its own day: Tue Dec 1 is complete, Wed Dec 2 is missing one hour of actuals. */
+const DEMO_DAY: Record<Exclude<DataSource, 'live'>, { date: string; dayOfMonth: number; scale: number }> = {
+  complete: { date: '2026-12-01', dayOfMonth: 1, scale: 1 },
+  'missing-hour': { date: '2026-12-02', dayOfMonth: 2, scale: 1.06 },
+}
 const UTC_OFFSET_HOURS = 5 // America/Detroit is UTC-5 in December.
 /** The hour (local, 24h) with no Toast actuals in the missing-hour sample: 2:00 PM. */
 export const MISSING_HOUR = 14
@@ -57,12 +61,15 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const round = (n: number, places: number) => Number(n.toFixed(places))
 
 function sampleHours(source: Exclude<DataSource, 'live'>): ForecastHour[] {
-  return PROFILE.map(([hour, sales, orders, ratio]) => {
+  const day = DEMO_DAY[source]
+  return PROFILE.map(([hour, baseSales, baseOrders, ratio]) => {
     const missing = source === 'missing-hour' && hour === MISSING_HOUR
+    const sales = round(baseSales * day.scale, 2)
+    const orders = round(baseOrders * day.scale, 1)
     return {
       // Late-evening local hours roll over into the next UTC day.
-      hour_start_utc: new Date(Date.UTC(2026, 11, 1, hour + UTC_OFFSET_HOURS)).toISOString().replace('.000Z', 'Z'),
-      hour_start_local: `${DEMO_DATE}T${pad(hour)}:00:00-0${UTC_OFFSET_HOURS}:00`,
+      hour_start_utc: new Date(Date.UTC(2026, 11, day.dayOfMonth, hour + UTC_OFFSET_HOURS)).toISOString().replace('.000Z', 'Z'),
+      hour_start_local: `${day.date}T${pad(hour)}:00:00-0${UTC_OFFSET_HOURS}:00`,
       baseline_sales_usd: sales,
       baseline_order_count: orders,
       actual_sales_usd: missing ? null : round(sales * ratio, 2),
@@ -73,9 +80,9 @@ function sampleHours(source: Exclude<DataSource, 'live'>): ForecastHour[] {
   })
 }
 
-function sampleDay(hours: ForecastHour[]): StaffingInput {
+function sampleDay(date: string, hours: ForecastHour[]): StaffingInput {
   return {
-    local_date: DEMO_DATE,
+    local_date: date,
     expected_hours: hours.length,
     estimated_hours: hours.length,
     forecast_sales_usd: round(hours.reduce((s, h) => s + (h.baseline_sales_usd ?? 0), 0), 2),
@@ -96,6 +103,6 @@ export function demoSnapshot(source: Exclude<DataSource, 'live'>): ForecastSnaps
       training_cutoff_utc_exclusive: null,
     },
     hours,
-    staffing_inputs: [sampleDay(hours)],
+    staffing_inputs: [sampleDay(DEMO_DAY[source].date, hours)],
   }
 }
