@@ -194,28 +194,6 @@ Estimates are `null` for hours without comparable history. Seasonal runs also
 use `null` for candidate estimates. A forecast of zero has numeric values.
 The route returns 404 until a completed run is available.
 
-### Compare the models
-
-Run the eight-week seasonal average, XGBoost, and Ridge together from the repo root.
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r forecasting/requirements-xgboost.txt
-.\.venv\Scripts\python.exe forecasting/compare.py demo
-```
-
-For the first Clarkston holdout, pass the same hours configuration used to
-normalize the input. The end date is exclusive.
-
-```powershell
-.\.venv\Scripts\python.exe forecasting/compare.py run --input data/clarkston_hourly.csv --holdout-end 2026-11-27 --operating-hours data/operating_hours.json
-```
-
-Each model uses the same starting dates and records before that week's cutoff.
-`runs/comparisons/` contains the predictions, common scoring mask, per-week
-errors, and coverage. `recorded_hourly` excludes closure rows from hourly
-scores. `scored_open_days` counts complete calendar days with recorded activity
-or confirmed zero hours. `scored_days` also counts complete closure dates.
-
 ### Hourly input contract
 
 ```csv
@@ -259,3 +237,37 @@ forecast can contain 167, 168 or 169 hours, depending on daylight saving time.
 The starter runs manually and writes forecast results for review. Automatic
 refresh, model promotion, Azure storage and staffing recommendations are later
 integration steps.
+
+### Compare the models
+
+Run the eight-week seasonal average, XGBoost, and Ridge together from the repo root.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r forecasting/requirements-xgboost.txt
+.\.venv\Scripts\python.exe forecasting/compare.py demo
+```
+
+For the first Clarkston holdout, pass the same hours configuration used to
+normalize the input. The end date is exclusive.
+
+```powershell
+.\.venv\Scripts\python.exe forecasting/compare.py run --input data/clarkston_hourly.csv --holdout-end 2026-11-27 --operating-hours data/operating_hours.json
+```
+
+Each model uses the same starting dates and records before that week's cutoff.
+`runs/comparisons/` contains the predictions, common scoring mask, per-week
+errors, and coverage. `recorded_hourly` excludes closure rows from hourly
+scores. `scored_open_days` counts complete calendar days with recorded activity
+or confirmed zero hours. `scored_days` also counts complete closure dates.
+
+`by_local_hour` shows each model's error and underforecasting for the same
+recorded hour starts. Use `--peak-hours` before `demo` or `run` to score a
+specified set of peak hour starts overall and by week. The following command
+uses sample peak hours for the demo.
+
+```powershell
+.\.venv\Scripts\python.exe forecasting/compare.py --peak-hours "11,12,13,17,18,19" demo
+```
+
+`total_underforecast` adds the amount by which actual sales or orders exceeded
+the prediction for those hours. Use the scored-hour count with each result.
