@@ -194,6 +194,28 @@ Estimates are `null` for hours without comparable history. Seasonal runs also
 use `null` for candidate estimates. A forecast of zero has numeric values.
 The route returns 404 until a completed run is available.
 
+### Compare the models
+
+Run the eight-week seasonal average, XGBoost, and Ridge together from the repo root.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r forecasting/requirements-xgboost.txt
+.\.venv\Scripts\python.exe forecasting/compare.py demo
+```
+
+For the first Clarkston holdout, pass the same hours configuration used to
+normalize the input. The end date is exclusive.
+
+```powershell
+.\.venv\Scripts\python.exe forecasting/compare.py run --input data/clarkston_hourly.csv --holdout-end 2026-11-27 --operating-hours data/operating_hours.json
+```
+
+Each model uses the same starting dates and records before that week's cutoff.
+`runs/comparisons/` contains the predictions, common scoring mask, per-week
+errors, and coverage. `recorded_hourly` excludes closure rows from hourly
+scores. `scored_open_days` counts complete calendar days with recorded activity
+or confirmed zero hours. `scored_days` also counts complete closure dates.
+
 ### Hourly input contract
 
 ```csv

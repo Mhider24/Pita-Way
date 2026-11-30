@@ -15,15 +15,19 @@ def local_clock(hours: pd.DatetimeIndex) -> pd.DatetimeIndex:
     return hours.tz_convert(TIMEZONE).tz_localize(None)
 
 
+def comparable_by_clock(history: pd.DataFrame) -> pd.DataFrame:
+    comparable = history.loc[history["status"].isin({"observed", "confirmed_zero"}), TARGETS]
+    # Average both fall-back occurrences within a historical week so it gets one vote.
+    return comparable.groupby(local_clock(comparable.index)).mean()
+
+
 def seasonal_average(
     hours: pd.DatetimeIndex,
     history: pd.DataFrame,
     weeks: int,
     operating_hours: OperatingHours | None,
 ) -> pd.DataFrame:
-    comparable = history.loc[history["status"].isin({"observed", "confirmed_zero"}), TARGETS]
-    # Average both fall-back occurrences within a historical week so it gets one vote.
-    by_clock = comparable.groupby(local_clock(comparable.index)).mean()
+    by_clock = comparable_by_clock(history)
     clock = local_clock(hours)
     closed = operating_hours.closed_slots(clock) if operating_hours else [False] * len(hours)
     lookbacks = [pd.Timedelta(weeks=week) for week in range(1, weeks + 1)]
