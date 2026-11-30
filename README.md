@@ -194,6 +194,35 @@ Estimates are `null` for hours without comparable history. Seasonal runs also
 use `null` for candidate estimates. A forecast of zero has numeric values.
 The route returns 404 until a completed run is available.
 
+### Calculate sales-based labor hours
+
+Save the forecast snapshot while FastAPI is running. Use the approved Labor
+guide's exact sales basis, bands, and SPLH values in `data/labor_guide.json`.
+Each band starts at its minimum daily sales, inclusive. This JSON shows the
+format using sample values.
+
+```json
+{
+  "source": "Sample guide for the generated demo",
+  "sales_basis": "sample-sales",
+  "bands": [
+    {"min_daily_sales_usd": 0, "sales_per_labor_hour": 50},
+    {"min_daily_sales_usd": 1000, "sales_per_labor_hour": 80}
+  ]
+}
+```
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/forecast/latest | ConvertTo-Json -Depth 15 | Set-Content -Encoding utf8 data/forecast_snapshot.json
+.\.venv\Scripts\python.exe forecasting/staffing_targets.py --snapshot data/forecast_snapshot.json --guide data/labor_guide.json --sales-basis sample-sales
+```
+
+Create the ignored `data/` directory before saving these local files. For the
+real Toast forecast, confirm whether Ops uses the same sales definition before
+running the calculation. The output gives the selected band and sales divided
+by SPLH. Partial days have blank labor targets. Prep, closing, minimum crews,
+breaks and role coverage are the next steps in the staffing calculation.
+
 ### Hourly input contract
 
 ```csv
