@@ -18,7 +18,8 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open [the Vite app](http://127.0.0.1:3000), sign in with a manager demo account,
+Open [the Vite app](http://127.0.0.1:3000), sign in with a manager demo account
+and the demo password (see [Messaging and enterprises](#messaging-and-enterprises)),
 and choose Clarkston. Forecast shows hourly estimates and the past dates used.
 Schedule shows the daily forecast inputs for staffing. Incomplete days retain
 their coverage counts and have blank totals. Confirmed closures have zero estimates.
@@ -47,6 +48,67 @@ The integration check builds the frontend and tests this request using sample da
 | `work/model-comparison` | Compare seasonal average, XGBoost, and Ridge with the same held-out hours and report coverage. |
 
 Open team pull requests against `integration/clarkston`.
+
+## Messaging and enterprises
+
+The API also serves sign-in and internal messaging for two enterprises, Pita Way and
+Hummus and Garlic. Accounts, enterprises, stores and store assignments live in the
+database; the browser only shows what the server returns for the signed-in account.
+
+### Run it locally
+
+`forecasting/requirements-local.txt` includes SQLAlchemy and pyodbc. On first start, the
+API creates `data/app.db` (SQLite, ignored by git) and seeds it from
+[`src/data/org-seed.json`](src/data/org-seed.json). Every employee in the seed gets an
+account; named accounts are listed on the sign-in page.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | `data/app.db` (SQLite) | Database to use. See Azure SQL below. |
+| `DEMO_PASSWORD` | `PitaWay-demo-2026` | Password given to seeded accounts. Read only when an empty database is seeded. Set your own for any shared database. |
+| `SESSION_HOURS` | `12` | Sign-in session length. |
+| `AUTH_ALLOW_PASSWORDLESS` | off | `1` lets local demos sign in with an email only. Never set it on a shared server. |
+
+Run the API as a single worker: real-time events are delivered from inside the API process.
+
+### Azure SQL
+
+Install [Microsoft ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server),
+create an empty database for the app (not the Toast export database), and set:
+
+```powershell
+$env:DATABASE_URL = "mssql+pyodbc://USER:PASSWORD@SERVER.database.windows.net:1433/DATABASE?driver=ODBC+Driver+18+for+SQL+Server&Encrypt=yes&TrustServerCertificate=no"
+.\.venv\Scripts\python.exe -m backend.seed
+```
+
+`backend.seed` creates the tables and seeds an empty database; it never changes existing
+data. Keep the connection string out of the repository. The schema has only been run on
+SQLite so far; check the first Azure SQL run before relying on it. Later schema changes
+need a migration tool such as Alembic, because `create_all` only adds missing tables.
+
+### Who can message whom
+
+Permissions are checked by the server on every request, from roles and the store
+assignments in the database (`backend/access.py`):
+
+| Role | Can start conversations with | Groups |
+| --- | --- | --- |
+| Crew member, shift lead | Crew, shift leads and store managers at their own stores | No |
+| Store manager | Everyone at their stores, and other store managers in the enterprise | Yes |
+| District manager | Everyone at their assigned stores, other district managers, administrators | Yes |
+| Administrator | Anyone in the active enterprise | Yes |
+
+Anyone in a conversation can reply in it. Each request names an enterprise in the
+`X-Enterprise` header; the server rejects enterprises the account isn't assigned to and
+filters every query to that enterprise. Administrators can read any conversation in the
+active enterprise from the Moderation tab; each one they open is recorded in `audit_log`.
+
+### Test
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r forecasting/requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest tests
+```
 
 ## Clarkston demand forecast
 

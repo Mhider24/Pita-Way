@@ -1,7 +1,8 @@
 import {
   BellRingIcon, CalendarDaysIcon, ChevronsUpDownIcon, ClockIcon, ClipboardCheckIcon, DatabaseIcon, GaugeIcon,
-  LayoutDashboardIcon, LogOutIcon, TrendingUpIcon, UsersIcon,
+  LayoutDashboardIcon, LogOutIcon, MessageSquareIcon, TrendingUpIcon, UsersIcon,
 } from 'lucide-react'
+import { useChat } from '@/chat'
 import { useApp, type Page } from '@/state'
 import { activeAlerts, hourAlerts } from '@/data/alerts'
 import { ROLE_LABEL } from '@/data/permissions'
@@ -30,6 +31,12 @@ export const NAV: { group: string; items: { page: Page; title: string; icon: typ
     ],
   },
   {
+    group: 'Team',
+    items: [
+      { page: 'messages', title: 'Messages', icon: MessageSquareIcon },
+    ],
+  },
+  {
     group: 'Administration',
     items: [
       { page: 'data', title: 'Data & sources', icon: DatabaseIcon },
@@ -41,16 +48,20 @@ export const NAV: { group: string; items: { page: Page; title: string; icon: typ
 export const pageTitle = (page: Page) => NAV.flatMap((g) => g.items).find((i) => i.page === page)?.title ?? ''
 
 const initials = (name: string) => name.split(' ').map((p) => p[0]).join('')
+/** "Pita Way" → PW, "Hummus and Garlic" → HG. */
+const brandMark = (name: string) => name.split(' ').filter((w) => /^[A-Z]/.test(w)).map((w) => w[0]).join('').slice(0, 2)
 
 export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
-  const { page, setPage, canOpen, user, signOut, db, myLocations, allowed, date } = useApp()
+  const { page, setPage, canOpen, user, signOut, db, myLocations, allowed, date, enterprise } = useApp()
+  const { unreadTotal } = useChat()
   const { isMobile, setOpenMobile } = useSidebar()
   const mine = myLocations.map((l) => l.id)
 
   const badges: Partial<Record<Page, number>> = {
     overrides: db.overrides.filter((o) => o.status === 'pending' && mine.includes(o.locationId) && (allowed('override.review') || o.requesterId === user!.id)).length,
     alerts: allowed('alerts.view') ? activeAlerts(hourAlerts(db.employees, db.labor, date, mine)).length : 0,
-    data: db.discrepancies.filter((d) => d.status === 'open').length,
+    data: db.discrepancies.filter((d) => d.status === 'open' && mine.includes(d.locationId)).length,
+    messages: unreadTotal,
   }
 
   const go = (p: Page) => {
@@ -65,9 +76,9 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" onClick={() => go(groups[0].items[0].page)}>
-              <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">PW</div>
+              <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">{brandMark(enterprise?.name ?? 'Pita Way')}</div>
               <div className="grid flex-1 text-left leading-tight">
-                <span className="font-semibold">Pita Way</span>
+                <span className="font-semibold">{enterprise?.name ?? 'Pita Way'}</span>
                 <span className="text-xs text-muted-foreground">Labor forecasting & scheduling</span>
               </div>
             </SidebarMenuButton>

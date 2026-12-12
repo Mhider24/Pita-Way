@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, setApiEnterprise, setApiUser, SESSION_CHANGED_EVENT } from './lib/api'
 import { NOW_ISO, TODAY } from './data/calendar'
 import { latestRun, makeForecastRun } from './data/forecast'
 import { parseSalesCsv, type ImportResult } from './data/imports'
@@ -6,9 +7,9 @@ import { seedDb, type Db } from './data/mock-db'
 import { can, locationsFor, type Action } from './data/permissions'
 import { RULES } from './data/policies'
 import { assignEmployees, buildShifts, changeSummary, newId, requiredStaff, totalHours, validateSchedule, type DayLoad } from './data/staffing'
-import type { AdjustmentReason, Discrepancy, RecShift, Role, ScheduleRecommendation } from './data/types'
+import type { AdjustmentReason, Discrepancy, Enterprise, RecShift, Role, ScheduleRecommendation, UserAccount, UserLocationAccess } from './data/types'
 
-export type Page = 'dashboard' | 'forecast' | 'schedule' | 'splh' | 'overrides' | 'alerts' | 'data' | 'users'
+export type Page = 'dashboard' | 'forecast' | 'schedule' | 'splh' | 'overrides' | 'alerts' | 'data' | 'users' | 'messages'
 
 /** Permission needed to open each page. */
 export const PAGE_ACTION: Record<Page, Action[]> = {
@@ -20,26 +21,60 @@ export const PAGE_ACTION: Record<Page, Action[]> = {
   alerts: ['alerts.view'],
   data: ['data.manage'],
   users: ['users.manage'],
+  messages: ['messages.use'],
 }
 
-/** Testing convenience: when false, sign-in only checks the email. Set to true to enforce passwords. */
-export const REQUIRE_PASSWORD = false
+/** Signed-in account, the enterprises it may work in, and its store assignments, as returned by the server. */
+export interface Session {
+  user: UserAccount
+  homeEnterpriseId: string
+  enterprises: Enterprise[]
+  locations: { locationId: string; enterpriseId: string }[]
+}
+
+const ENTERPRISE_KEY = 'pw.enterprise'
+/** Written on sign-in and sign-out so other tabs (which share the session cookie) follow along. */
+const SESSION_SIGNAL_KEY = 'pw.session-signal'
+const signalOtherTabs = () => {
+  try { localStorage.setItem(SESSION_SIGNAL_KEY, String(Date.now())) } catch { /* other tabs resync on their next request */ }
+}
+const readStoredEnterprise = () => {
+  try { return sessionStorage.getItem(ENTERPRISE_KEY) } catch { return null }
+}
+const storeEnterprise = (id: string | null) => {
+  try {
+    if (id) sessionStorage.setItem(ENTERPRISE_KEY, id)
+    else sessionStorage.removeItem(ENTERPRISE_KEY)
+  } catch { /* storage unavailable: the choice lasts until reload */ }
+}
 
 export type Result = { ok: true; message?: string } | { ok: false; error: string }
 const denied: Result = { ok: false, error: 'You do not have permission for this action at this location.' }
 
 function useAppStore() {
   const [db, setDb] = useState<Db>(seedDb)
-  const [userId, setUserId] = useState<string | null>(null)
+  const [session, setSession] = useState<Session | null>(null)
+  const [status, setStatus] = useState<'loading' | 'ready'>('loading')
+  /** Shown after another tab changed which account this browser is signed in as. */
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
+  const [enterpriseId, setEnterpriseIdState] = useState('pw')
   const [page, setPageState] = useState<Page>('dashboard')
   const [locationId, setLocationId] = useState('pw-101')
   const [date, setDate] = useState(TODAY)
 
-  const user = db.users.find((u) => u.id === userId) ?? null
-  const myLocations = user ? db.locations.filter((l) => locationsFor(user, db.access).includes(l.id)) : []
-  const allowed = (action: Action, loc?: string) => can(user, action, db.access, loc)
+  const user = session?.user ?? null
+  // The server is the source of truth for the signed-in account's store assignments.
+  const access = useMemo<UserLocationAccess[]>(() => session
+    ? [...db.access.filter((a) => a.userId !== session.user.id), ...session.locations.map((l) => ({ userId: session.user.id, locationId: l.locationId }))]
+    : db.access, [db.access, session])
+  const enterprises = session?.enterprises ?? []
+  const enterprise = enterprises.find((e) => e.id === enterpriseId) ?? null
+  const myLocations = user ? db.locations.filter((l) => l.enterpriseId === enterpriseId && locationsFor(user, access).includes(l.id)) : []
+  /** Forecasting, scheduling and labor screens only have data for stores in the mock data source. */
+  const hasOperationalData = myLocations.length > 0
+  const allowed = (action: Action, loc?: string) => can(user, action, access, loc)
   const canOpen = (p: Page) => PAGE_ACTION[p].some((a) => allowed(a))
-  const location = db.locations.find((l) => l.id === locationId)!
+  const location = db.locations.find((l) => l.id === locationId) ?? db.locations[0]
 
   const setPage = (p: Page) => {
     if (!canOpen(p)) return
@@ -47,23 +82,99 @@ function useAppStore() {
     window.scrollTo(0, 0)
   }
 
-  // --- UC-1 ---------------------------------------------------------------
-  // Makeshift email + password check against the mock credentials (no 2FA). Q3 / Q27.
-  const signIn = (email: string, password: string): Result => {
-    const account = db.users.find((u) => u.signInReference.toLowerCase() === email.trim().toLowerCase())
-    // Same message for unknown email and wrong password, so accounts can't be probed.
-    if (!account || (REQUIRE_PASSWORD && db.credentials[account.id] !== password)) return { ok: false, error: 'Incorrect email or password.' }
-    if (!account.active) return { ok: false, error: 'This account is inactive. Contact an administrator.' }
-    const locs = locationsFor(account, db.access)
-    const first = (Object.keys(PAGE_ACTION) as Page[]).find((p) => PAGE_ACTION[p].some((a) => can(account, a, db.access)))
-    setUserId(account.id)
-    setLocationId(locs[0] ?? 'pw-101')
+  /** Opens an enterprise: its stores, then the first page the account can use there. */
+  const enterEnterprise = useCallback((s: Session, id: string, keepPage: Page | null) => {
+    setApiEnterprise(id)
+    storeEnterprise(id)
+    setEnterpriseIdState(id)
+    const sessionAccess = s.locations.map((l) => ({ userId: s.user.id, locationId: l.locationId }))
+    const stores = db.locations.filter((l) => l.enterpriseId === id && sessionAccess.some((a) => a.locationId === l.id))
+    if (stores[0]) setLocationId(stores[0].id)
+    const opens = (p: Page) => PAGE_ACTION[p].some((a) => can(s.user, a, sessionAccess))
+    // Without operational data in this enterprise, messaging is the useful landing page.
+    const first = stores.length
+      ? (Object.keys(PAGE_ACTION) as Page[]).find(opens)
+      : (opens('messages') ? 'messages' : undefined)
+    setPageState(keepPage && opens(keepPage) ? keepPage : first ?? 'messages')
+  }, [db.locations])
+
+  const startSession = useCallback((s: Session, restoring: boolean) => {
+    const stored = readStoredEnterprise()
+    const id = restoring && stored && s.enterprises.some((e) => e.id === stored) ? stored : s.homeEnterpriseId
+    setApiUser(s.user.id)
+    setSession(s)
     setDate(TODAY)
-    setPageState(first ?? 'schedule')
-    return { ok: true }
+    enterEnterprise(s, id, null)
+  }, [enterEnterprise])
+
+  // The session cookie is shared by every tab. When another tab signs in or out, follow it.
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const resync = useCallback(async () => {
+    const before = sessionRef.current?.user
+    setApiUser(null)
+    try {
+      const s = await api<Session>('/api/auth/me')
+      if (s.user.id !== before?.id) {
+        startSession(s, true)
+        setSessionNotice(before ? `You signed in as ${s.user.name} in another tab, so this tab switched to that account.` : null)
+      } else {
+        setApiUser(s.user.id)
+      }
+    } catch {
+      setSession(null)
+      setApiEnterprise(null)
+      if (before) setSessionNotice('You signed out in another tab.')
+    }
+  }, [startSession])
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => { if (e.key === SESSION_SIGNAL_KEY) void resync() }
+    const onMismatch = () => void resync()
+    window.addEventListener('storage', onStorage)
+    window.addEventListener(SESSION_CHANGED_EVENT, onMismatch)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(SESSION_CHANGED_EVENT, onMismatch)
+    }
+  }, [resync])
+
+  // Restore the server session after a reload.
+  useEffect(() => {
+    const controller = new AbortController()
+    api<Session>('/api/auth/me', { signal: controller.signal })
+      .then((s) => startSession(s, true))
+      .catch(() => { /* not signed in */ })
+      .finally(() => { if (!controller.signal.aborted) setStatus('ready') })
+    return () => controller.abort()
+  }, [startSession])
+
+  // --- UC-1 ---------------------------------------------------------------
+  // The server checks the email and password and sets an HttpOnly session cookie. No 2FA yet (Q3 / Q27).
+  const signIn = async (email: string, password: string): Promise<Result> => {
+    try {
+      setApiUser(null)
+      startSession(await api<Session>('/api/auth/sign-in', { method: 'POST', body: { email: email.trim(), password } }), false)
+      setSessionNotice(null)
+      signalOtherTabs()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Sign-in failed.' }
+    }
   }
-  const signOut = () => {
-    setUserId(null)
+  const signOut = async () => {
+    try { await api('/api/auth/sign-out', { method: 'POST' }) } catch { /* the session is cleared locally either way */ }
+    setSession(null)
+    setApiEnterprise(null)
+    setApiUser(null)
+    storeEnterprise(null)
+    signalOtherTabs()
+  }
+
+  /** Administrators and multi-enterprise managers switch the whole app to another enterprise. */
+  const setEnterpriseId = (id: string) => {
+    if (!session || id === enterpriseId || !session.enterprises.some((e) => e.id === id)) return
+    enterEnterprise(session, id, page)
   }
 
   /** Employees who can work at a store (assigned there, including floating employees). */
@@ -220,14 +331,14 @@ function useAppStore() {
     setDb((prev) => ({
       ...prev,
       users: [...prev.users, { id, name: input.name.trim(), signInReference: input.signInReference.trim(), role: input.role, active: true }],
-      credentials: { ...prev.credentials, [id]: input.password },
       access: [...prev.access, ...input.locationIds.map((locationId) => ({ userId: id, locationId }))],
     }))
-    return { ok: true, message: `Account created for ${input.name.trim()}.` }
+    return { ok: true, message: `Account created for ${input.name.trim()} in the demo data. Sign-in accounts come from the server's organization seed.` }
   }
 
   return {
-    db, user, myLocations, allowed, canOpen,
+    db, user, myLocations, allowed, canOpen, status, hasOperationalData, sessionNotice, dismissSessionNotice: () => setSessionNotice(null),
+    enterprises, enterprise, enterpriseId, setEnterpriseId,
     page, setPage, location, locationId, setLocationId, date, setDate,
     signIn, signOut,
     recFor, crewAt, nameOf, generateForecast, generateRecommendation, acceptRecommendation, saveAdjustment, reviewOverride,

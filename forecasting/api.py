@@ -1,4 +1,5 @@
 from collections import defaultdict
+from contextlib import asynccontextmanager
 import csv
 import json
 from math import isfinite
@@ -7,7 +8,21 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Response
 
-app = FastAPI(title="Pita Way Local Forecast")
+from backend import auth, messaging
+from backend.db import get_engine
+from backend.seed import seed_database
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Creates missing tables and seeds an empty database; never touches existing data.
+    seed_database(get_engine())
+    yield
+
+
+app = FastAPI(title="Pita Way Local Forecast", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(messaging.router)
 DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[1] / "runs"
 RUN_FIELDS = (
     "run_id",

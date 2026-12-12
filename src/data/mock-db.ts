@@ -9,12 +9,11 @@ import type {
   ManualAdjustment, ModelVersion, OverrideRequest, PayrollRecord, RecShift, SalesInterval, ScheduleRecommendation, SourceStatus,
   Station, UserAccount, UserLocationAccess,
 } from './types'
+import orgSeed from './org-seed.json'
 
 export interface Db {
   locations: Location[]
   users: UserAccount[]
-  /** userId → password (makeshift auth, see DEMO_PASSWORD). */
-  credentials: Record<string, string>
   access: UserLocationAccess[]
   employees: Employee[]
   assignments: EmployeeAssignment[]
@@ -34,83 +33,22 @@ export interface Db {
   breakViolationHistory: BreakViolation[]
 }
 
-const LOCATIONS: Location[] = [
-  { id: 'pw-101', name: 'Clarkston', storeNumber: 101, district: 'North Oakland', type: 'Drive-Thru', address: '6650 Highland Rd, Clarkston, MI', timezone: 'America/Detroit', sourceStoreIds: { toast: 'TST-101', sevenShifts: '7S-4401' }, demandScale: 1.0 },
-  { id: 'pw-104', name: 'Birmingham', storeNumber: 104, district: 'South Oakland', type: 'Inline', address: '175 N Old Woodward Ave, Birmingham, MI', timezone: 'America/Detroit', sourceStoreIds: { toast: 'TST-104', sevenShifts: '7S-4404' }, demandScale: 1.15 },
-  { id: 'pw-107', name: 'Troy Big Beaver', storeNumber: 107, district: 'East Oakland', type: 'Flagship', address: '888 W Big Beaver Rd, Troy, MI', timezone: 'America/Detroit', sourceStoreIds: { toast: 'TST-107', sevenShifts: '7S-4407' }, demandScale: 1.45 },
-  { id: 'pw-110', name: 'Farmington Hills', storeNumber: 110, district: 'West Oakland', type: 'Drive-Thru', address: '30740 12 Mile Rd, Farmington Hills, MI', timezone: 'America/Detroit', sourceStoreIds: { toast: 'TST-110', sevenShifts: '7S-4410' }, demandScale: 0.96 },
-  { id: 'pw-112', name: 'Novi Town Center', storeNumber: 112, district: 'West Oakland', type: 'Inline', address: '43317 Grand River Ave, Novi, MI', timezone: 'America/Detroit', sourceStoreIds: { toast: 'TST-112', sevenShifts: '7S-4412' }, demandScale: 1.08 },
-  { id: 'pw-115', name: 'Lake Orion', storeNumber: 115, district: 'North Oakland', type: 'Drive-Thru', address: '1090 S Lapeer Rd, Lake Orion, MI', timezone: 'America/Detroit', sourceStoreIds: { toast: 'TST-115', sevenShifts: '7S-4415' }, demandScale: 0.8 },
-]
+// Organization data (enterprises, stores, accounts, crew) comes from the shared seed that the
+// backend database is seeded from. Only Pita Way has operational mock data (sales, labor, schedules).
+const LOCATIONS = (orgSeed.locations as Location[]).filter((l) => l.enterpriseId === 'pw')
+const MOCK_LOCATION_IDS = new Set(LOCATIONS.map((l) => l.id))
 
 const TARGET_SPLH: Record<string, number> = { 'pw-101': 72, 'pw-104': 82, 'pw-107': 88, 'pw-110': 76, 'pw-112': 80, 'pw-115': 70 }
 
-const USERS: UserAccount[] = [
-  { id: 'u-admin', name: 'Jordan Reyes', signInReference: 'jordan.reyes@pitaway.example', role: 'admin', active: true },
-  { id: 'u-dm', name: 'Alexandra Wright', signInReference: 'alexandra.wright@pitaway.example', role: 'district_manager', active: true },
-  { id: 'u-sm-101', name: 'Sarah Jenkins', signInReference: 'sarah.jenkins@pitaway.example', role: 'store_manager', active: true },
-  { id: 'u-sm-104', name: 'Marcus Vance', signInReference: 'marcus.vance@pitaway.example', role: 'store_manager', active: true },
-  { id: 'u-sl-101', name: 'Leo Brooks', signInReference: 'leo.brooks@pitaway.example', role: 'shift_lead', active: true, employeeId: 'pw-101-e1' },
-  { id: 'u-crew-101', name: 'Caleb Khalil', signInReference: 'caleb.khalil@pitaway.example', role: 'crew_member', active: true, employeeId: 'pw-101-e7' },
-  { id: 'u-sm-110', name: 'Tariq Al-Mansoor', signInReference: 'tariq.almansoor@pitaway.example', role: 'store_manager', active: false },
-]
-
-/**
- * MAKESHIFT AUTH: demo passwords in plain text, no 2FA, no hashing. For local demos only.
- * Replace with the real authentication provider (Q3, Q27) before any deployment.
- */
-export const DEMO_PASSWORD = 'PitaWay-demo-2026'
-const CREDENTIALS: Record<string, string> = Object.fromEntries(USERS.map((u) => [u.id, DEMO_PASSWORD]))
-
-const ALL = LOCATIONS.map((l) => l.id)
-const ACCESS: UserLocationAccess[] = [
-  ...ALL.map((locationId) => ({ userId: 'u-admin', locationId })),
-  ...ALL.map((locationId) => ({ userId: 'u-dm', locationId })),
-  { userId: 'u-sm-101', locationId: 'pw-101' },
-  { userId: 'u-sm-104', locationId: 'pw-104' },
-  { userId: 'u-sm-104', locationId: 'pw-107' },
-  { userId: 'u-sl-101', locationId: 'pw-101' },
-  { userId: 'u-crew-101', locationId: 'pw-101' },
-  { userId: 'u-sm-110', locationId: 'pw-110' },
-]
+const USERS: UserAccount[] = orgSeed.users.map(({ enterpriseIds: _e, locationIds: _l, ...u }) => u as UserAccount)
+const ACCESS: UserLocationAccess[] = orgSeed.users.flatMap((u) => u.locationIds.map((locationId) => ({ userId: u.id, locationId })))
 
 // --- Crew ------------------------------------------------------------------
 
-const FIRST = ['Leo', 'Maya', 'Darius', 'Priya', 'Owen', 'Nadia', 'Caleb', 'Sofia', 'Jalen', 'Hana', 'Mateo', 'Ava', 'Rami', 'Grace', 'Theo', 'Layla', 'Isaac', 'Zoe', 'Omar', 'Ella']
-const LAST = ['Brooks', 'Lin', 'Cole', 'Patel', 'Hughes', 'Haddad', 'Moore', 'Reyes', 'Carter', 'Kim', 'Diaz', 'Foster', 'Saleh', 'Turner', 'Park', 'Nasser', 'Ward', 'Bell', 'Khalil', 'Ortiz']
-const CREW: [Station, number | null][] = [
-  ['Shift Lead', 29], ['Shift Lead', 34], ['Shift Lead', 26],
-  ['Line Cook', 22], ['Line Cook', 24], ['Line Cook', 19], ['Line Cook', 15], ['Line Cook', 31], ['Line Cook', null],
-  ['Prep Cook', 27], ['Prep Cook', 23], ['Prep Cook', 15],
-  ['Shift Lead', 31], ['Line Cook', 21], ['Line Cook', 17], ['Line Cook', 25], ['Prep Cook', 18],
-]
-/** Floating employees: [home, second store, station, age]. */
-const FLOATERS: [string, string, Station, number][] = [
-  ['pw-101', 'pw-115', 'Line Cook', 20],
-  ['pw-110', 'pw-112', 'Prep Cook', 15],
-]
-
 function seedCrew() {
-  const employees: Employee[] = []
-  const assignments: EmployeeAssignment[] = []
-  LOCATIONS.forEach((loc, li) => {
-    CREW.forEach(([station, age], i) => {
-      const id = `${loc.id}-e${i + 1}`
-      employees.push({
-        id,
-        name: `${FIRST[(i + li * 7) % FIRST.length]} ${LAST[(i * 3 + li * 5) % LAST.length]}`,
-        age,
-        station,
-        sourceIds: { toast: `TST-E-${loc.storeNumber}${i}`, sevenShifts: `7S-E-${loc.storeNumber}${i}` },
-      })
-      assignments.push({ employeeId: id, locationId: loc.id, effectiveFrom: '2026-01-01' })
-    })
-  })
-  FLOATERS.forEach(([home, second, station, age], i) => {
-    const id = `float-${i + 1}`
-    employees.push({ id, name: ['Samir Aziz', 'Lena Novak'][i], age, station, sourceIds: { toast: `TST-F-${i}`, sevenShifts: `7S-F-${i}` } })
-    assignments.push({ employeeId: id, locationId: home, effectiveFrom: '2026-03-01' }, { employeeId: id, locationId: second, effectiveFrom: '2026-06-01' })
-  })
+  const assignments = (orgSeed.assignments as EmployeeAssignment[]).filter((a) => MOCK_LOCATION_IDS.has(a.locationId))
+  const staffed = new Set(assignments.map((a) => a.employeeId))
+  const employees = (orgSeed.employees as Employee[]).filter((e) => staffed.has(e.id))
   return { employees, assignments }
 }
 
@@ -351,7 +289,6 @@ export function seedDb(): Db {
   return {
     locations: LOCATIONS,
     users: USERS,
-    credentials: CREDENTIALS,
     access: ACCESS,
     employees,
     assignments,

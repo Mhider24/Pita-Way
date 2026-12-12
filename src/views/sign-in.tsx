@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { REQUIRE_PASSWORD, useApp, type Result } from '@/state'
+import { useApp, type Result } from '@/state'
 import { ROLE_LABEL } from '@/data/permissions'
 import { ResultAlert } from '@/components/result-alert'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ export function SignInView() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [result, setResult] = useState<Result | null>(null)
+  const [pending, setPending] = useState(false)
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted p-4">
@@ -27,9 +28,15 @@ export function SignInView() {
             <CardDescription>Labor forecasting and scheduling</CardDescription>
           </CardHeader>
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault()
-              setResult(signIn(email, password))
+              setPending(true)
+              const r = await signIn(email, password)
+              // On success this view unmounts, so only failures update its state.
+              if (!r.ok) {
+                setResult(r)
+                setPending(false)
+              }
             }}
           >
             <CardContent>
@@ -40,13 +47,13 @@ export function SignInView() {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <Input id="password" type="password" className={fieldClass} autoComplete="current-password" required={REQUIRE_PASSWORD} placeholder={REQUIRE_PASSWORD ? undefined : "Not required while testing"} value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <Input id="password" type="password" className={fieldClass} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
                 </Field>
                 <ResultAlert result={result} />
               </FieldGroup>
             </CardContent>
             <CardFooter className="mt-4">
-              <Button type="submit" className="w-full">Sign in</Button>
+              <Button type="submit" className="w-full" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
             </CardFooter>
           </form>
         </Card>
@@ -54,7 +61,7 @@ export function SignInView() {
         <Card size="sm">
           <CardHeader>
             <CardTitle>Demo accounts</CardTitle>
-            <CardDescription>Select one to fill the email.</CardDescription>
+            <CardDescription>Select one to fill the email. Ask your team for the demo password.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-1">
             {db.users.map((u) => (

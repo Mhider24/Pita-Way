@@ -5,8 +5,14 @@ export type Role = 'admin' | 'district_manager' | 'store_manager' | 'shift_lead'
 export type Station = 'Shift Lead' | 'Line Cook' | 'Prep Cook'
 export type StoreType = 'Drive-Thru' | 'Inline' | 'Flagship'
 
+export interface Enterprise {
+  id: string
+  name: string
+}
+
 export interface Location {
   id: string
+  enterpriseId: string
   name: string
   storeNumber: number
   district: string
