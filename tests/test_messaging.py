@@ -275,6 +275,17 @@ def test_sign_in_rules(engine):
     assert inactive.status_code == 403
 
 
+def test_stale_tab_cannot_act_as_the_new_account(login):
+    sarah = login(SM_101)
+    conversation = dm(sarah, CREW_101)
+    # Another tab in the same browser signs in as Caleb; the cookie now belongs to Caleb.
+    sarah.post("/api/auth/sign-in", json={"email": "caleb.khalil@pitaway.example", "password": PASSWORD})
+    stale = sarah.post(f"/api/chat/conversations/{conversation['id']}/messages", json={"body": "hi"}, headers={"X-Session-User": SM_101})
+    assert stale.status_code == 409
+    current = sarah.get(f"/api/chat/conversations/{conversation['id']}/messages", headers={"X-Session-User": CREW_101})
+    assert current.status_code == 200 and current.json()["messages"] == []
+
+
 def test_events_stay_in_their_enterprise():
     async def scenario():
         broker = Broker()

@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, setApiEnterprise } from './lib/api'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, setApiEnterprise, setApiUser, SESSION_CHANGED_EVENT } from './lib/api'
 import { NOW_ISO, TODAY } from './data/calendar'
 import { latestRun, makeForecastRun } from './data/forecast'
 import { parseSalesCsv, type ImportResult } from './data/imports'
@@ -33,6 +33,11 @@ export interface Session {
 }
 
 const ENTERPRISE_KEY = 'pw.enterprise'
+/** Written on sign-in and sign-out so other tabs (which share the session cookie) follow along. */
+const SESSION_SIGNAL_KEY = 'pw.session-signal'
+const signalOtherTabs = () => {
+  try { localStorage.setItem(SESSION_SIGNAL_KEY, String(Date.now())) } catch { /* other tabs resync on their next request */ }
+}
 const readStoredEnterprise = () => {
   try { return sessionStorage.getItem(ENTERPRISE_KEY) } catch { return null }
 }
@@ -50,6 +55,8 @@ function useAppStore() {
   const [db, setDb] = useState<Db>(seedDb)
   const [session, setSession] = useState<Session | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready'>('loading')
+  /** Shown after another tab changed which account this browser is signed in as. */
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
   const [enterpriseId, setEnterpriseIdState] = useState('pw')
   const [page, setPageState] = useState<Page>('dashboard')
   const [locationId, setLocationId] = useState('pw-101')
@@ -94,10 +101,43 @@ function useAppStore() {
   const startSession = useCallback((s: Session, restoring: boolean) => {
     const stored = readStoredEnterprise()
     const id = restoring && stored && s.enterprises.some((e) => e.id === stored) ? stored : s.homeEnterpriseId
+    setApiUser(s.user.id)
     setSession(s)
     setDate(TODAY)
     enterEnterprise(s, id, null)
   }, [enterEnterprise])
+
+  // The session cookie is shared by every tab. When another tab signs in or out, follow it.
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const resync = useCallback(async () => {
+    const before = sessionRef.current?.user
+    setApiUser(null)
+    try {
+      const s = await api<Session>('/api/auth/me')
+      if (s.user.id !== before?.id) {
+        startSession(s, true)
+        setSessionNotice(before ? `You signed in as ${s.user.name} in another tab, so this tab switched to that account.` : null)
+      } else {
+        setApiUser(s.user.id)
+      }
+    } catch {
+      setSession(null)
+      setApiEnterprise(null)
+      if (before) setSessionNotice('You signed out in another tab.')
+    }
+  }, [startSession])
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => { if (e.key === SESSION_SIGNAL_KEY) void resync() }
+    const onMismatch = () => void resync()
+    window.addEventListener('storage', onStorage)
+    window.addEventListener(SESSION_CHANGED_EVENT, onMismatch)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(SESSION_CHANGED_EVENT, onMismatch)
+    }
+  }, [resync])
 
   // Restore the server session after a reload.
   useEffect(() => {
@@ -113,7 +153,10 @@ function useAppStore() {
   // The server checks the email and password and sets an HttpOnly session cookie. No 2FA yet (Q3 / Q27).
   const signIn = async (email: string, password: string): Promise<Result> => {
     try {
+      setApiUser(null)
       startSession(await api<Session>('/api/auth/sign-in', { method: 'POST', body: { email: email.trim(), password } }), false)
+      setSessionNotice(null)
+      signalOtherTabs()
       return { ok: true }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'Sign-in failed.' }
@@ -123,7 +166,9 @@ function useAppStore() {
     try { await api('/api/auth/sign-out', { method: 'POST' }) } catch { /* the session is cleared locally either way */ }
     setSession(null)
     setApiEnterprise(null)
+    setApiUser(null)
     storeEnterprise(null)
+    signalOtherTabs()
   }
 
   /** Administrators and multi-enterprise managers switch the whole app to another enterprise. */
@@ -292,7 +337,7 @@ function useAppStore() {
   }
 
   return {
-    db, user, myLocations, allowed, canOpen, status, hasOperationalData,
+    db, user, myLocations, allowed, canOpen, status, hasOperationalData, sessionNotice, dismissSessionNotice: () => setSessionNotice(null),
     enterprises, enterprise, enterpriseId, setEnterpriseId,
     page, setPage, location, locationId, setLocationId, date, setDate,
     signIn, signOut,

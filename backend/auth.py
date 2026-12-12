@@ -22,6 +22,7 @@ COOKIE = "pw_session"
 CSRF_HEADER = "x-requested-with"
 CSRF_VALUE = "pita-way"
 SESSION_HOURS = int(os.environ.get("SESSION_HOURS", "12"))
+SESSION_CHANGED = "You signed in as someone else in another tab."
 
 
 def allow_passwordless() -> bool:
@@ -75,6 +76,11 @@ def current_user(request: Request, conn: Connection = Depends(get_conn)) -> User
     ).first()
     if row is None or not row.active:
         raise HTTPException(401, "Your session has ended. Sign in again.")
+    # Browser tabs share one session cookie. A tab still showing an account that another tab has
+    # since signed out of says which account it expects, so it can't act under the new one by mistake.
+    expected = request.headers.get("x-session-user") or request.query_params.get("user")
+    if expected and expected != row.id:
+        raise HTTPException(409, SESSION_CHANGED)
     return _user_from_row(row)
 
 

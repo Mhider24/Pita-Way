@@ -45,23 +45,33 @@ function NotConnectedView() {
 }
 
 function Shell() {
-  const { user, page, status, enterpriseId, hasOperationalData } = useApp()
+  const { user, page, status, enterpriseId, hasOperationalData, sessionNotice, dismissSessionNotice } = useApp()
   if (status === 'loading') return <div className="min-h-screen bg-muted" aria-busy="true" />
-  if (!user) return <SignInView />
+  if (!user) return <>{sessionNotice && <SessionNotice text={sessionNotice} onDismiss={dismissSessionNotice} />}<SignInView /></>
   const View = page === 'messages' || page === 'users' || hasOperationalData ? VIEWS[page] : NotConnectedView
   return (
-    // Keyed by enterprise: switching drops every cached conversation and reconnects to the new enterprise.
-    <ChatProvider key={enterpriseId} enterpriseId={enterpriseId}>
+    // Keyed by account and enterprise: switching either drops cached conversations and reconnects.
+    <ChatProvider key={`${user.id}:${enterpriseId}`} enterpriseId={enterpriseId}>
     <SidebarProvider style={{ '--sidebar-width': 'calc(var(--spacing) * 64)', '--header-height': 'calc(var(--spacing) * 14)' } as CSSProperties}>
       <AppSidebar variant="inset" />
       <SidebarInset className="min-w-0">
         <SiteHeader />
+        {sessionNotice && <SessionNotice text={sessionNotice} onDismiss={dismissSessionNotice} />}
         <div className="flex flex-1 flex-col gap-4 p-4 md:gap-6 lg:p-6">
           <View />
         </div>
       </SidebarInset>
     </SidebarProvider>
     </ChatProvider>
+  )
+}
+
+function SessionNotice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+  return (
+    <div role="status" className="flex items-center gap-3 border-b bg-muted px-4 py-2 text-sm lg:px-6">
+      <span className="flex-1">{text}</span>
+      <button type="button" className="font-medium underline-offset-4 hover:underline" onClick={onDismiss}>Dismiss</button>
+    </div>
   )
 }
 

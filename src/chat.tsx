@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, apiUser } from '@/lib/api'
 import { ROLE_LABEL } from '@/data/permissions'
 import type { Role } from '@/data/types'
 import { useApp } from '@/state'
@@ -81,7 +81,7 @@ function useChatStore(enterpriseId: string) {
 
   useEffect(() => {
     void refresh()
-    const source = new EventSource(`/api/chat/events?enterprise=${encodeURIComponent(enterpriseId)}`)
+    const source = new EventSource(`/api/chat/events?enterprise=${encodeURIComponent(enterpriseId)}&user=${encodeURIComponent(apiUser() ?? '')}`)
     source.onopen = () => {
       setConnected(true)
       void refresh() // catch up on anything missed while disconnected
