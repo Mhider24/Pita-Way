@@ -5,6 +5,12 @@ export type ForecastHour = {
   hour_start_local: string
   baseline_sales_usd: number | null
   baseline_order_count: number | null
+  /**
+   * Toast actuals matched to this forecast hour by the backend, in the same response.
+   * Absent until the backend sends them; `null` means the hour has no recorded actuals yet.
+   */
+  actual_sales_usd?: number | null
+  actual_order_count?: number | null
   comparable_dates: string[]
   prediction_status: string
 }
