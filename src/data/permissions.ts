@@ -8,15 +8,16 @@ export type Action =
   | 'override.request' | 'override.review'
   | 'splh.view' | 'alerts.view'
   | 'data.manage' | 'users.manage'
+  | 'messages.use'
 
 // What each account role can do. Checked inside every store action, not only in the UI.
 const MATRIX: Record<Role, Action[]> = {
-  admin: ['users.manage', 'data.manage'],
-  district_manager: ['forecast.view', 'forecast.generate', 'schedule.view', 'override.review', 'splh.view', 'alerts.view'],
-  store_manager: ['forecast.view', 'forecast.generate', 'schedule.view', 'schedule.edit', 'schedule.accept', 'override.request', 'splh.view', 'alerts.view'],
+  admin: ['users.manage', 'data.manage', 'messages.use'],
+  district_manager: ['forecast.view', 'forecast.generate', 'schedule.view', 'override.review', 'splh.view', 'alerts.view', 'messages.use'],
+  store_manager: ['forecast.view', 'forecast.generate', 'schedule.view', 'schedule.edit', 'schedule.accept', 'override.request', 'splh.view', 'alerts.view', 'messages.use'],
   // Crew see their store's named schedule (read-only); Shift Leads also see hour alerts.
-  shift_lead: ['schedule.view', 'alerts.view'],
-  crew_member: ['schedule.view'],
+  shift_lead: ['schedule.view', 'alerts.view', 'messages.use'],
+  crew_member: ['schedule.view', 'messages.use'],
 }
 
 export const ROLE_LABEL: Record<Role, string> = {
