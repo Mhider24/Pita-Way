@@ -18,7 +18,7 @@ export function MetricCard({ label, value, delta, good, footer }: MetricCardProp
     <Card size="sm">
       <CardHeader>
         <CardDescription>{label}</CardDescription>
-        <CardTitle className="text-2xl font-semibold tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-2xl! font-semibold tabular-nums">{value}</CardTitle>
         {delta && (
           <CardAction>
             <Badge variant={good ? 'outline' : 'destructive'}>

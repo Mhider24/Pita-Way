@@ -93,7 +93,7 @@ function useAppStore() {
     const opens = (p: Page) => PAGE_ACTION[p].some((a) => can(s.user, a, sessionAccess))
     // Without operational data in this enterprise, messaging is the useful landing page.
     const first = stores.length
-      ? (Object.keys(PAGE_ACTION) as Page[]).find(opens)
+      ? (opens('forecast') ? 'forecast' : (Object.keys(PAGE_ACTION) as Page[]).find(opens))
       : (opens('messages') ? 'messages' : undefined)
     setPageState(keepPage && opens(keepPage) ? keepPage : first ?? 'messages')
   }, [db.locations])

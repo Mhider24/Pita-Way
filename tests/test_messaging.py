@@ -4,6 +4,7 @@ Run from the repository root:  python -m pytest tests
 Each test signs in real seeded accounts against a fresh SQLite database.
 """
 import asyncio
+import secrets
 
 from fastapi.testclient import TestClient
 import pytest
@@ -14,7 +15,7 @@ from backend.events import Broker
 from backend.seed import seed_database
 from forecasting.api import app
 
-PASSWORD = "test-password"
+PASSWORD = secrets.token_urlsafe(24)
 HEADERS = {"X-Requested-With": "pita-way"}
 
 

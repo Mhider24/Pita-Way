@@ -1,12 +1,4 @@
-"""Database schema and connection.
-
-The same schema runs on Azure SQL (production) and SQLite (local development and tests).
-`DATABASE_URL` selects the database, for example:
-
-    mssql+pyodbc://USER:PASSWORD@SERVER.database.windows.net:1433/DATABASE?driver=ODBC+Driver+18+for+SQL+Server&Encrypt=yes
-
-Without it, a SQLite file in the ignored data/ directory is used.
-"""
+"""Session and messaging tables. Toast uses a separate, read-only connection."""
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -149,18 +141,34 @@ def iso(value: datetime | None) -> str | None:
     return None if value is None else value.isoformat(timespec="seconds") + "Z"
 
 
+DEMO_DB = ROOT / "data" / "class-demo.db"
+PRIVATE_ROOT = Path.home() / ".pita-way"
+
+
+def is_demo() -> bool:
+    mode = os.environ.get("PITA_MODE", "demo")
+    if mode not in {"demo", "private"}:
+        raise RuntimeError("Choose demo or private for PITA_MODE.")
+    return mode == "demo"
+
+
 def database_url() -> str:
     url = os.environ.get("DATABASE_URL")
-    if url:
+    if is_demo():
+        if url:
+            raise RuntimeError("Unset DATABASE_URL for the isolated demo.")
+        path = DEMO_DB
+    elif url:
         return url
-    path = ROOT / "data" / "app.db"
-    path.parent.mkdir(exist_ok=True)
+    else:
+        path = PRIVATE_ROOT / "manager.db"
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     return f"sqlite:///{path.as_posix()}"
 
 
 def make_engine(url: str | None = None) -> Engine:
     url = url or database_url()
-    engine = create_engine(url, pool_pre_ping=True)
+    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
     if engine.dialect.name == "sqlite":
         @event.listens_for(engine, "connect")
         def _sqlite_pragmas(connection, _record):

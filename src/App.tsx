@@ -45,7 +45,7 @@ function NotConnectedView() {
 }
 
 function Shell() {
-  const { user, page, status, enterpriseId, hasOperationalData, sessionNotice, dismissSessionNotice } = useApp()
+  const { user, page, status, enterpriseId, locationId, allowed, hasOperationalData, sessionNotice, dismissSessionNotice } = useApp()
   if (status === 'loading') return <div className="min-h-screen bg-muted" aria-busy="true" />
   if (!user) return <>{sessionNotice && <SessionNotice text={sessionNotice} onDismiss={dismissSessionNotice} />}<SignInView /></>
   const View = page === 'messages' || page === 'users' || hasOperationalData ? VIEWS[page] : NotConnectedView
@@ -58,6 +58,11 @@ function Shell() {
         <SiteHeader />
         {sessionNotice && <SessionNotice text={sessionNotice} onDismiss={dismissSessionNotice} />}
         <div className="flex flex-1 flex-col gap-4 p-4 md:gap-6 lg:p-6">
+          {page !== 'messages' && !(locationId === 'pw-101' && allowed('forecast.view') && (page === 'forecast' || page === 'schedule')) && (
+            <div role="note" className="rounded-lg border bg-muted p-3 text-sm">
+              Sample workspace · This page uses simulated records. For model results, choose Clarkston in Forecast or Schedule as a manager.
+            </div>
+          )}
           <View />
         </div>
       </SidebarInset>

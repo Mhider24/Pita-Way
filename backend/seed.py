@@ -4,8 +4,8 @@ Run once against a new database:  python -m backend.seed
 Seeding only happens when the enterprises table is empty, so it never overwrites real data.
 """
 import json
-import os
 import re
+import secrets
 
 from sqlalchemy import func, insert, select
 from sqlalchemy.engine import Engine
@@ -14,8 +14,6 @@ from backend import db
 from backend.passwords import hash_password
 
 SEED_PATH = db.ROOT / "src" / "data" / "org-seed.json"
-# Demo accounts share one password. Set DEMO_PASSWORD before seeding any shared database.
-DEFAULT_DEMO_PASSWORD = "PitaWay-demo-2026"
 
 
 def _crew_role(station: str) -> str:
@@ -67,12 +65,14 @@ def build_accounts(seed: dict) -> list[dict]:
 
 def seed_database(engine: Engine, demo_password: str | None = None) -> bool:
     """Create missing tables; load the seed into an empty database. Returns True when it seeded."""
+    if not db.is_demo() or engine.dialect.name != "sqlite":
+        raise RuntimeError("Sample accounts require an isolated SQLite demo.")
     db.metadata.create_all(engine)
     with engine.begin() as conn:
         if conn.execute(select(func.count()).select_from(db.enterprises)).scalar_one():
             return False
         seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))
-        password_hash = hash_password(demo_password or os.environ.get("DEMO_PASSWORD") or DEFAULT_DEMO_PASSWORD)
+        password_hash = hash_password(demo_password or secrets.token_urlsafe(32))
         conn.execute(insert(db.enterprises), [{"id": e["id"], "name": e["name"]} for e in seed["enterprises"]])
         conn.execute(insert(db.locations), [
             {"id": l["id"], "enterprise_id": l["enterpriseId"], "name": l["name"],
