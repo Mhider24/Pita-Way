@@ -25,9 +25,10 @@ SESSION_HOURS = int(os.environ.get("SESSION_HOURS", "12"))
 SESSION_CHANGED = "You signed in as someone else in another tab."
 
 
-def allow_passwordless() -> bool:
-    """Local demos only: sign in with an email alone, as the browser-only app did."""
-    return os.environ.get("AUTH_ALLOW_PASSWORDLESS") == "1"
+def local_demo() -> bool:
+    engine = db.get_engine()
+    return (db.is_demo() and engine.dialect.name == "sqlite"
+            and engine.url.database == db.DEMO_DB.as_posix())
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,7 @@ def current_user(request: Request, conn: Connection = Depends(get_conn)) -> User
         .join(db.sessions, db.sessions.c.user_id == db.users.c.id)
         .where(db.sessions.c.token_hash == _token_hash(token), db.sessions.c.expires_at > db.utcnow())
     ).first()
-    if row is None or not row.active:
+    if row is None or not row.active or (not db.is_demo() and row.email.endswith(".example")):
         raise HTTPException(401, "Your session has ended. Sign in again.")
     # Browser tabs share one session cookie. A tab still showing an account that another tab has
     # since signed out of says which account it expects, so it can't act under the new one by mistake.
@@ -106,6 +107,11 @@ def request_context(request: Request, user: User = Depends(current_user), conn: 
 router = APIRouter(prefix="/api/auth", dependencies=[Depends(require_csrf)])
 
 
+@router.get("/mode")
+def mode() -> dict:
+    return {"demo": local_demo()}
+
+
 class SignIn(BaseModel):
     email: str
     password: str = ""
@@ -135,7 +141,12 @@ def _me(conn: Connection, user: User) -> dict:
 @router.post("/sign-in")
 def sign_in(body: SignIn, request: Request, response: Response, conn: Connection = Depends(get_conn)) -> dict:
     row = conn.execute(select(db.users).where(func.lower(db.users.c.email) == body.email.strip().lower())).first()
-    password_ok = row is not None and (allow_passwordless() or verify_password(body.password, row.password_hash))
+    # Only the dedicated classroom DB accepts a blank password for its fictional accounts.
+    demo_user = row is not None and row.email.endswith(".example")
+    quick_start = demo_user and not body.password and local_demo()
+    password_ok = row is not None and (quick_start or (
+        (db.is_demo() or not demo_user) and verify_password(body.password, row.password_hash)
+    ))
     # Same message for an unknown email and a wrong password, so accounts can't be probed.
     if not password_ok:
         raise HTTPException(401, "Incorrect email or password.")

@@ -11,9 +11,9 @@ import type { ForecastHour, ForecastSnapshot, StaffingInput } from './forecast-a
 export type DataSource = 'live' | 'complete' | 'missing-hour'
 
 export const DATA_SOURCES: { value: DataSource; label: string }[] = [
-  { value: 'live', label: 'Live forecast API' },
-  { value: 'complete', label: 'Sample: complete day' },
-  { value: 'missing-hour', label: 'Sample: missing hour' },
+  { value: 'live', label: 'Forecast API' },
+  { value: 'complete', label: 'Static sample · Complete' },
+  { value: 'missing-hour', label: 'Static sample · Gap' },
 ]
 
 const DEMO_PARAM = 'demo'

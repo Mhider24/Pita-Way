@@ -28,7 +28,7 @@ const staffConfig = {
   required: { label: 'Required', color: 'var(--foreground)' },
 } satisfies ChartConfig
 
-const xAxis = <XAxis dataKey="hour" tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
+const xAxis = <XAxis tick={{ fill: 'var(--muted-foreground)' }} dataKey="hour" tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
 
 /** Hourly actuals (bars, closed hours only) against the forecast line, in dollars or orders. */
 export function SalesChart({ data, className = 'h-64', unit = 'money', showActual = true }: {
@@ -43,7 +43,7 @@ export function SalesChart({ data, className = 'h-64', unit = 'money', showActua
       <ComposedChart data={data} margin={{ left: 0, right: 8 }}>
         <CartesianGrid vertical={false} />
         {xAxis}
-        <YAxis width={48} tickLine={false} axisLine={false} tickFormatter={fmt} />
+        <YAxis tick={{ fill: 'var(--muted-foreground)' }} width={48} tickLine={false} axisLine={false} tickFormatter={fmt} />
         <ChartTooltip content={<ChartTooltipContent formatter={(v, name) => {
           const label = salesConfig[name as keyof typeof salesConfig]?.label ?? name
           // A missing value is "no data", never $0 / 0 orders.
@@ -51,8 +51,8 @@ export function SalesChart({ data, className = 'h-64', unit = 'money', showActua
           return `${label}: ${fmt(Number(v))}${unit === 'orders' ? ' orders' : ''}`
         }} />} />
         <ChartLegend content={<ChartLegendContent />} />
-        {showActual && <Bar dataKey="actual" fill="var(--color-actual)" radius={[4, 4, 0, 0]} maxBarSize={28} />}
-        <Line dataKey="forecast" stroke="var(--color-forecast)" strokeWidth={2} dot={false} type="linear" connectNulls={false} />
+        {showActual && <Bar isAnimationActive={false} dataKey="actual" fill="var(--color-actual)" radius={[4, 4, 0, 0]} maxBarSize={28} />}
+        <Line isAnimationActive={false} dataKey="forecast" stroke="var(--color-forecast)" strokeWidth={2} dot={false} type="linear" connectNulls={false} />
       </ComposedChart>
     </ChartContainer>
   )

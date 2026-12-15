@@ -1,3 +1,4 @@
+import sampleGuide from "../../config/demo-labor.json"
 // Business rules the app runs on. Change values here; screens and logic read from RULES.
 
 export const RULES = {
@@ -6,7 +7,7 @@ export const RULES = {
    * Minimum coverage and 3h minimum shifts add hours back, so planning above the target lands
    * the day's SPLH close to the target.
    */
-  staffingEquation: { minPerHour: 2, twoLeadsFrom: 8, prepShare: 0.3, planningFactor: 1.3 },
+  staffingEquation: sampleGuide.staffingEquation,
   /** Longest working day for one employee (split shifts allowed within it). */
   maxDailyHours: 8,
   /** Employees under 16: daily hour limit, and warnings this many minutes before reaching it. */

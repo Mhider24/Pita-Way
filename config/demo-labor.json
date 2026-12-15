@@ -1,0 +1,11 @@
+{
+  "source": "Illustrative classroom rules",
+  "sales_basis": "synthetic",
+  "bands": [
+    {"min_daily_sales_usd": 0, "sales_per_labor_hour": 72},
+    {"min_daily_sales_usd": 4000, "sales_per_labor_hour": 82}
+  ],
+  "staffingEquation": {"minPerHour": 2, "twoLeadsFrom": 8, "prepShare": 0.3, "planningFactor": 1.3},
+  "prepHours": 1,
+  "closeHours": 1
+}

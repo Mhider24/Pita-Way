@@ -14,7 +14,7 @@ from hourly_data import (
 from model import METHODS, MODEL_CHOICES, fit, predict, scores, seasonal_average
 from store_hours import OperatingHours
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 
 def write_csv(frame: pd.DataFrame, path: Path) -> None:
@@ -35,6 +35,7 @@ def execute(
     model_name: str = "sklearn",
     seasonal_weeks: int = 4,
     operating_hours: OperatingHours | None = None,
+    ingestion: dict | None = None,
 ) -> Path:
     source, digest = read_history(input_path)
     usable = source.dropna(subset=TARGETS)
@@ -80,6 +81,13 @@ def execute(
         raise ValueError("No usable actuals in the evaluation windows.")
 
     forecast, models = forecast_week(week_hours(start), history)
+    # Keep held-out actuals out of fitting, then match them by unique UTC instant.
+    actuals = source.reindex(forecast.index)
+    for target in TARGETS:
+        forecast["actual_" + target] = actuals[target].where(actuals.status.isin(["observed", "confirmed_zero"]))
+    observations = history.index[history.status.isin(["observed", "confirmed_zero"])]
+    if observations.empty:
+        raise ValueError("No observed trading hours before the forecast cutoff.")
     created = datetime.now(timezone.utc)
     run_id = f"{created:%Y%m%dT%H%M%SZ}-{uuid4().hex[:10]}"
     report = {
@@ -92,7 +100,10 @@ def execute(
         "created_utc": created.isoformat(),
         "store_id": STORE,
         "timezone": TIMEZONE.key,
-        "input_kind": "synthetic" if synthetic else "provided_csv",
+        "input_kind": "synthetic" if synthetic else ("azure_sql" if ingestion else "provided_csv"),
+        "ingestion": ingestion,
+        "last_training_observation": observations[-1].tz_convert(TIMEZONE).isoformat(),
+        "observed_training_hours": len(observations),
         "input_sha256": digest,
         "training_cutoff_utc_exclusive": cutoff.isoformat(),
         "training_usable_hours": int(history[TARGETS[0]].notna().sum()),

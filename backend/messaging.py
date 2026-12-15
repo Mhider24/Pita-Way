@@ -530,6 +530,13 @@ async def events(request: Request, enterprise: str) -> StreamingResponse:
             while not await request.is_disconnected():
                 try:
                     data = await asyncio.wait_for(queue.get(), timeout=15)
+                    # A sign-out or expired session must also close an existing stream.
+                    try:
+                        with db.get_engine().begin() as conn:
+                            account = current_user(request, conn)
+                            request_context(request, account, conn)
+                    except HTTPException:
+                        break
                     yield f"data: {data}\n\n"
                 except asyncio.TimeoutError:
                     yield ": keep-alive\n\n"

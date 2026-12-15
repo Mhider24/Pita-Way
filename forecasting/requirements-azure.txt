@@ -1,0 +1,2 @@
+-r requirements-local.txt
+pyodbc==5.5.0
